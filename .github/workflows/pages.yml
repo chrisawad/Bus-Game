@@ -30,6 +30,7 @@ jobs:
         id: pages
         uses: actions/configure-pages@v5
       - run: pnpm install --frozen-lockfile
+      - run: pnpm check:tests
       - run: pnpm test
       - run: pnpm build
         env:
@@ -42,6 +43,10 @@ jobs:
         run: pnpm build
         env:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+          PWA_BASE_URL: ${{ steps.pages.outputs.base_url }}
+      - name: Verify the production install identity and offline assets
+        run: pnpm verify:pages
+        env:
           PWA_BASE_URL: ${{ steps.pages.outputs.base_url }}
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BUS_SCALE, VISIBLE_PER_LINE, PALETTE, VECTOR, directionAngle, type Bus, type BusColor, type Direction, type GameState, type Person } from './game';
+import { BUS_SCALE, PALETTE, VECTOR, directionAngle, type Bus, type DockedBus, type Direction, type GameState, type BoardingWave } from './game';
+import { AnimationController } from './rendering/AnimationController';
+import { PassengerRenderer } from './rendering/PassengerRenderer';
 import { Traffic, createDepotLayout, DOCK_X, BAY_WIDTH, BAY_LENGTH, YARD_TOP, arrivalRoute, departureRoutes, yardPosition, type DepotLayout, type Point } from './traffic';
 import { yieldToBrowser } from './scheduling';
 import { distanceToOutline } from './picking';
 import { CAMERA_RISE, CAMERA_RUN, FRAME_CENTER_Y, YARD_RIM, depotViewScale } from './yard';
 const v = (x: number, z: number, y = 0) => new THREE.Vector3(x, y, z);
-const PERSON_SCALE = 1.75;
+const particleGeometry = new THREE.BoxGeometry(.075, .075, .075);
 const QUARTER_TURN = -Math.PI / 2;
 const compass: Direction[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const ease = (t: number) => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -148,17 +150,7 @@ function createBus(bus: Bus) {
   busTemplates.set(busStyle(bus), group);
   return group.clone();
 }
-const personGeometry = mergeGeometries([
-  new THREE.SphereGeometry(.105, 10, 8).translate(0, .43, 0),
-  new THREE.CapsuleGeometry(.079, .12, 3, 8).translate(0, .245, 0),
-  new THREE.CapsuleGeometry(.033, .105, 2, 6).translate(-.05, .095, 0),
-  new THREE.CapsuleGeometry(.033, .105, 2, 6).translate(.05, .095, 0),
-  new THREE.CapsuleGeometry(.03, .12, 2, 6).rotateZ(.2).translate(-.105, .24, 0),
-  new THREE.CapsuleGeometry(.03, .12, 2, 6).rotateZ(-.2).translate(.105, .24, 0),
-])!;
 type BusVisual = { group: THREE.Group; halo: THREE.Mesh; tag: HTMLDivElement; style: string };
-type PersonVisual = { mesh: THREE.Object3D; color: BusColor; target: THREE.Vector3; boarding: boolean; queueSlot?: number };
-type Motion = { elapsed: number; duration: number; update: (t: number) => void; done?: () => void };
 type Particle = { mesh: THREE.Mesh; velocity: THREE.Vector3; life: number; max: number };
 export class DepotScene {
   renderer: THREE.WebGLRenderer;
@@ -166,13 +158,12 @@ export class DepotScene {
   camera = new THREE.OrthographicCamera(-10, 10, 10, -10, .1, 100);
   world = new THREE.Group();
   buses = new Map<string, BusVisual>();
-  people = new Map<number, PersonVisual>();
-  peopleInstances = new Map<BusColor, THREE.InstancedMesh>();
+  private readonly passengers: PassengerRenderer;
+  get people() { return this.passengers.people; }
   layout: DepotLayout;
   traffic: Traffic;
   trips = new Map<string, { group: THREE.Group; end: Point; done: () => void }>();
   bumping = new Set<string>();
-  motions: Motion[] = [];
   particles: Particle[] = [];
   mount: HTMLElement;
   overlays: HTMLDivElement;
@@ -181,12 +172,29 @@ export class DepotScene {
   pointer = new THREE.Vector2();
   hovered: string | null = null;
   presses = new Map<number, { id?: string; x: number; y: number }>();
-  bumpMotions = new Map<string, Motion>();
+  private readonly bumpMotions = new Map<string, () => void>();
   hinted: string | null = null;
   hintUntil = 0;
   elapsed = 0;
-  dirty = true;
-  peopleMoving = true;
+  onWake?: () => void;
+  private invalidated = true;
+
+  get dirty() { return this.invalidated; }
+  set dirty(value: boolean) {
+    const wake = value && !this.invalidated;
+    this.invalidated = value;
+    if (wake) this.onWake?.();
+  }
+
+  get needsViewFrame() { return this.dirty || !!this.turn; }
+  private get animating() {
+    const pulsing = !this.reduced && (!!this.hovered || !!this.hinted || this.presses.size > 0);
+    return this.passengers.moving || this.animations.active || this.traffic.routes.size > 0 ||
+      this.particles.length > 0 || pulsing;
+  }
+  // In reduced motion a hint still expires on the game clock without redrawing.
+  get needsFrame() { return this.needsViewFrame || this.animating || !!this.hinted; }
+
   viewWidth = 1;
   viewHeight = 1;
   private space = { width: 0, height: 0, centerOffset: 0 };
@@ -196,6 +204,7 @@ export class DepotScene {
   private turn?: { from: number; start: number };
   onViewSettled?: () => void;
   reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private readonly animations = new AnimationController(this.reduced, () => this.onWake?.());
   onSelect: (id: string) => void;
   onHover?: (bus: Bus | null) => void;
   resizeObserver: ResizeObserver;
@@ -226,12 +235,7 @@ export class DepotScene {
     Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 19, bottom: -19, near: .5, far: 70 });
     sun.shadow.normalBias = .025; sun.shadow.bias = -.0001;
     this.scene.add(sun);
-    for (const color of Object.keys(PALETTE) as BusColor[]) {
-      const people = new THREE.InstancedMesh(personGeometry, material(PALETTE[color].hex), 512);
-      people.count = 0; people.castShadow = true; people.frustumCulled = false;
-      people.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      this.peopleInstances.set(color, people); this.scene.add(people);
-    }
+    this.passengers = new PassengerRenderer(this.scene, material);
     this.buildEnvironment(); mergeStaticMeshes(this.world);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(mount); this.resize();
@@ -323,7 +327,7 @@ export class DepotScene {
       releaseBus(this.world); this.world.clear();
       this.layout = createDepotLayout(state.yard); this.traffic = new Traffic(this.layout);
     }
-    this.state = state; this.motions = []; this.hinted = null; this.hovered = null; this.presses.clear(); this.dirty = true;
+    this.state = state; this.animations.clear(); this.hinted = null; this.hovered = null; this.presses.clear(); this.dirty = true;
     if (changed) { this.buildEnvironment(); mergeStaticMeshes(this.world); }
     this.traffic.clear(); this.trips.clear(); this.bumping.clear(); this.bumpMotions.clear();
     const incoming = new Map(state.buses.map(bus => [bus.id, bus]));
@@ -333,9 +337,8 @@ export class DepotScene {
       this.scene.remove(visual.group, visual.halo); (visual.halo.material as THREE.Material).dispose(); visual.tag.remove();
       this.buses.delete(id);
     }
-    for (const p of this.people.values()) this.scene.remove(p.mesh);
-    for (const p of this.particles) { this.scene.remove(p.mesh); p.mesh.geometry.dispose(); }
-    this.particles = []; this.people.clear();
+    for (const p of this.particles) this.scene.remove(p.mesh);
+    this.particles = [];
     let deadline = performance.now() + 8;
     for (const bus of state.buses) {
       let visual = this.buses.get(bus.id);
@@ -474,22 +477,20 @@ export class DepotScene {
     if (id) this.onSelect(id);
   };
   hint(id: string) { this.hinted = id; this.hintUntil = this.elapsed + 5; this.dirty = true; }
-  animate(duration: number, update: Motion['update'], done?: () => void) {
-    const motion = { elapsed: 0, duration: this.reduced ? Math.min(duration, .22) : duration, update, done };
-    this.motions.push(motion); return motion;
-  }
   follow(bus: Bus, points: Point[], done: () => void, reverseFirst = false, delay = 0) {
     this.trips.set(bus.id, { group: this.buses.get(bus.id)!.group, end: points.at(-1)!, done });
     this.traffic.start(bus.id, bus.length, points, reverseFirst, delay, this.reduced);
+    this.onWake?.();
   }
   planArrival(bus: Bus, stops: number[]) {
     const origin = yardPosition(bus, this.layout), position = this.buses.get(bus.id)!.group.position;
     const rewinding = Math.hypot(position.x - origin.x, position.z - origin.z) > .01;
     return this.traffic.planArrival(bus, stops, rewinding ? .12 : 0, this.reduced);
   }
-  drive(bus: Bus, done: () => void, points = arrivalRoute(bus, this.layout)) {
+  drive(bus: DockedBus, done: () => void, points = arrivalRoute(bus, this.layout)) {
+    if (this.hinted === bus.id) this.hinted = null;
     const visual = this.buses.get(bus.id)!;
-    const end = v(DOCK_X[bus.dock!], this.layout.DOCK_Z, .08);
+    const end = v(DOCK_X[bus.dock], this.layout.DOCK_Z, .08);
     const origin = v(points[0].x, points[0].z, .08);
     const rewinding = visual.group.position.distanceToSquared(origin) > .0001;
     this.follow(bus, points, () => {
@@ -499,7 +500,7 @@ export class DepotScene {
       // Reserve the origin and whole trip immediately, while finishing a
       // short, continuous rewind. Following buses see this reservation too.
       const start = visual.group.position.clone();
-      this.animate(.12, t => visual.group.position.lerpVectors(start, origin, ease(t)));
+      this.animations.play(.12, t => visual.group.position.lerpVectors(start, origin, ease(t)));
     }
   }
   bump(bus: Bus, distance: number, onImpact: () => void, done: () => void) {
@@ -510,7 +511,7 @@ export class DepotScene {
     // Include the physical gap between meshes, while stopping short of the blocker.
     const travel = Math.max(0, distance - .025);
     let sparked = false;
-    const motion = this.animate(.52 + travel * .09, t => {
+    const cancel = this.animations.play(.52 + travel * .09, t => {
       const impactT = .43;
       let move: number;
       if (t < impactT) move = ease(t / impactT) * travel;
@@ -527,16 +528,16 @@ export class DepotScene {
     }, () => {
       group.position.copy(start); group.rotation.z = 0; this.bumping.delete(bus.id); this.bumpMotions.delete(bus.id); done();
     });
-    this.bumpMotions.set(bus.id, motion);
+    this.bumpMotions.set(bus.id, cancel);
   }
   cancelBump(bus: Bus) {
-    const motion = this.bumpMotions.get(bus.id);
-    if (!motion) return;
-    this.motions = this.motions.filter(item => item !== motion);
+    const cancel = this.bumpMotions.get(bus.id);
+    if (!cancel) return;
+    cancel();
     this.buses.get(bus.id)!.group.rotation.z = 0;
     this.bumping.delete(bus.id); this.bumpMotions.delete(bus.id);
   }
-  departure(bus: Bus, done: () => void) {
+  departure(bus: DockedBus, done: () => void) {
     const group = this.buses.get(bus.id)!.group;
     const start = group.position.clone();
     // Reverse gently out of the bay, turn onto the road, then head off the map.
@@ -545,78 +546,18 @@ export class DepotScene {
       .sort((a, b) => a.arrival - b.arrival)[0].points;
     this.follow(bus, points, () => { group.visible = false; done(); }, true);
   }
-  queuePosition(index: number) {
-    const columns = 2 * Math.round(4 * this.layout.plazaWidthRatio);
-    const row = Math.floor(index / columns), column = index % columns;
-    const x = (column - (columns - 1) / 2) * (row % 2 ? 1 : -1);
-    return v(x * .5, this.layout.PLAZA_FRONT_Z - .55 - row * .34, .12);
-  }
-  linePosition(lane: number, index: number, served: number) {
-    const columns = Math.round(6 * this.layout.plazaWidthRatio);
-    const rows = Math.ceil(VISIBLE_PER_LINE / columns);
-    const col = (index + served) % columns, row = Math.floor(index / columns), side = lane === 0 ? -1 : 1;
-    const bend = (1 - row / (rows - 1)) ** 2 * .2;
-    const centerX = side * (4.8 - bend) * this.layout.plazaWidthRatio;
-    const front = Math.min(2, 4.05 - (rows - 1) * .34);
-    return v(centerX + (col - (columns - 1) / 2) * .4, this.layout.PLAZA_FRONT_Z - front - row * .34, .12);
-  }
   syncPeople(initial = false) {
-    this.peopleMoving = true; this.dirty = true;
-    const visible = new Set<number>();
-    const add = (person: Person, target: THREE.Vector3) => {
-      visible.add(person.id);
-      let visual = this.people.get(person.id);
-      if (!visual) {
-        const mesh = new THREE.Object3D(); mesh.scale.setScalar(PERSON_SCALE);
-        mesh.position.copy(target);
-        if (!initial) mesh.position.z -= .34;
-        visual = { mesh, color: person.color, target, boarding: false }; this.people.set(person.id, visual);
-      }
-      if (!visual.boarding) visual.target.copy(target);
-      return visual;
-    };
-    // Keep each waiting passenger in place. People from the sides take the
-    // vacated spots, even when the departing group came from several rows.
-    const occupied = new Set(this.state.queue.map(person => this.people.get(person.id)?.queueSlot));
-    let nextSlot = 0;
-    for (const person of this.state.queue) {
-      let slot = this.people.get(person.id)?.queueSlot;
-      if (slot === undefined) {
-        while (occupied.has(nextSlot)) nextSlot++;
-        slot = nextSlot++;
-      }
-      add(person, this.queuePosition(slot)).queueSlot = slot;
-    }
-    this.state.lines.forEach((line, lane) => {
-      // Each feeder starts with half the passengers. Its head advances through
-      // six columns so the people behind it step forward in their own column.
-      const served = this.state.totalPassengers / 2 - line.length;
-      line.slice(0, VISIBLE_PER_LINE).forEach((person, i) => add(person, this.linePosition(lane, i, served)));
-    });
-    for (const [id, visual] of this.people) if (!visible.has(id) && !visual.boarding) {
-      this.scene.remove(visual.mesh); this.people.delete(id);
-    }
+    this.passengers.sync(this.state, this.layout, initial);
     this.mount.dataset.people = String(this.people.size);
+    this.dirty = true;
   }
-  board(person: Person, bus: Bus, order = 0) {
-    const visual = this.people.get(person.id);
-    if (!visual) return;
-    visual.boarding = true;
-    const start = visual.mesh.position.clone();
-    const end = v(DOCK_X[bus.dock!] + .45 * BUS_SCALE, this.layout.DOCK_Z - .6 * BUS_SCALE, .12);
-    const via = v(end.x, this.layout.PLAZA_FRONT_Z - .25, .12), delay = order % 12 * .025, duration = .7 + delay;
-    this.animate(duration, progress => {
-      const t = Math.max(0, (progress * duration - delay) / .7);
-      if (t < .55) visual.mesh.position.lerpVectors(start, via, ease(t / .55));
-      else visual.mesh.position.lerpVectors(via, end, ease((t - .55) / .45));
-      visual.mesh.position.y += Math.sin(t * Math.PI * 6) * .025;
-      visual.mesh.scale.setScalar(PERSON_SCALE * (t > .83 ? Math.max(.03, (1 - t) / .17) : 1));
-    }, () => { this.scene.remove(visual.mesh); this.people.delete(person.id); });
+  boardWave(boardings: BoardingWave['boardings'], done: () => void) {
+    this.passengers.boardWave(boardings, this.layout, this.animations, done);
   }
   burst(position: THREE.Vector3, color: string, count: number) {
     if (this.reduced) return;
     for (let i = 0; i < count; i++) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(.075, .075, .075), material(color));
+      const mesh = new THREE.Mesh(particleGeometry, material(color));
       mesh.position.copy(position); this.scene.add(mesh);
       const life = .45 + Math.random() * .35;
       this.particles.push({ mesh, velocity: new THREE.Vector3((Math.random() - .5) * 3, 1.2 + Math.random() * 2, (Math.random() - .5) * 3), life, max: life });
@@ -635,10 +576,7 @@ export class DepotScene {
     this.elapsed += dt;
     if (this.hinted && this.elapsed >= this.hintUntil) { this.hinted = null; this.dirty = true; }
     if (this.hovered && this.state.buses.find(bus => bus.id === this.hovered)?.status !== 'yard') { this.hovered = null; this.dirty = true; }
-    // A settled puzzle needs no GPU work. Continue the clock and game logic,
-    // but let phones cool down between moves instead of redrawing the jam.
-    const pulsing = !this.reduced && (this.hovered || this.hinted || this.presses.size);
-    if (!this.dirty && !this.peopleMoving && !this.motions.length && !this.traffic.routes.size && !this.particles.length && !pulsing) return;
+    if (!this.dirty && !this.animating) return;
     const finished = this.traffic.update(dt, this.reduced);
     for (const route of this.traffic.routes.values()) {
       const group = this.trips.get(route.id)!.group;
@@ -651,38 +589,11 @@ export class DepotScene {
       trip.group.position.set(trip.end.x, .08, trip.end.z); trip.done();
     }
     this.mount.dataset.traffic = String(this.traffic.routes.size);
-    const running = [...this.motions];
-    for (const motion of running) {
-      motion.elapsed += dt;
-      const t = Math.min(1, motion.elapsed / motion.duration);
-      motion.update(t);
-      if (t >= 1) {
-        const index = this.motions.indexOf(motion); if (index >= 0) this.motions.splice(index, 1);
-        motion.done?.();
-      }
-    }
-    this.peopleMoving = false;
-    const step = 1 - Math.exp(-dt * 9);
-    for (const visual of this.people.values()) {
-      const position = visual.mesh.position;
-      if (visual.boarding || position.equals(visual.target)) continue;
-      position.lerp(visual.target, step);
-      if (position.distanceToSquared(visual.target) <= .003 ** 2) position.copy(visual.target);
-      else this.peopleMoving = true;
-    }
-    const counts = new Map<BusColor, number>();
-    for (const visual of this.people.values()) {
-      const index = counts.get(visual.color) ?? 0;
-      visual.mesh.updateMatrix();
-      this.peopleInstances.get(visual.color)!.setMatrixAt(index, visual.mesh.matrix);
-      counts.set(visual.color, index + 1);
-    }
-    for (const [color, people] of this.peopleInstances) {
-      people.count = counts.get(color) ?? 0; people.instanceMatrix.needsUpdate = true;
-    }
+    this.animations.advance(dt);
+    this.passengers.update(dt);
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i]; p.life -= dt;
-      if (p.life <= 0) { this.scene.remove(p.mesh); p.mesh.geometry.dispose(); this.particles.splice(i, 1); continue; }
+      if (p.life <= 0) { this.scene.remove(p.mesh); this.particles.splice(i, 1); continue; }
       p.velocity.y -= dt * 4;
       p.mesh.position.addScaledVector(p.velocity, dt);
       p.mesh.rotation.x += dt * 4; p.mesh.rotation.z += dt * 5;

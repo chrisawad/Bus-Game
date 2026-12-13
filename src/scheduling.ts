@@ -9,3 +9,27 @@ export async function yieldToBrowser() {
 export function afterPaint() {
   return new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
 }
+
+// Multiple wakeups before a paint share one callback. The first frame after
+// sleeping establishes the clock instead of advancing by the entire idle time.
+export function createFrameLoop(step: (seconds: number, now: number) => boolean) {
+  let pending: number | undefined;
+  let previous: number | undefined;
+  function wake() {
+    if (document.hidden) {
+      if (pending !== undefined) cancelAnimationFrame(pending);
+      pending = previous = undefined;
+    } else if (pending === undefined) {
+      pending = requestAnimationFrame(frame);
+    }
+  }
+  function frame(now: number) {
+    pending = undefined;
+    if (document.hidden) { previous = undefined; return; }
+    const dt = Math.min((now - (previous ?? now)) / 1000, .5);
+    previous = now;
+    if (step(dt, now)) wake();
+    if (pending === undefined) previous = undefined;
+  }
+  return { wake };
+}

@@ -1,4 +1,4 @@
-import { VECTOR, type Bus } from './game';
+import { VECTOR, type Bus, type DockedBus } from './game';
 import { BAY_WIDTH, BUS_SCALE, DEFAULT_YARD, YARD_TOP, createDepotLayout } from './yard';
 import { rectangle, convexHull, polygonsOverlap, type Polygon } from './geometry';
 
@@ -21,9 +21,9 @@ export function yardExit(bus: Bus, layout = DEFAULT_LAYOUT): Point {
   const distance = Math.min(tx, tz);
   return point(start.x + vector.x * distance, start.z + vector.y * distance);
 }
-export function arrivalRoutes(bus: Bus, layout = DEFAULT_LAYOUT): Point[][] {
+export function arrivalRoutes(bus: DockedBus, layout = DEFAULT_LAYOUT): Point[][] {
   const { ROAD_X, ROAD_TOP, ROAD_BOTTOM, DOCK_Z } = layout;
-  const start = yardPosition(bus, layout), dock = DOCK_X[bus.dock!];
+  const start = yardPosition(bus, layout), dock = DOCK_X[bus.dock];
   const width = ROAD_X * 2, height = ROAD_BOTTOM - ROAD_TOP, perimeter = 2 * (width + height);
   const corners = [point(-ROAD_X, ROAD_TOP), point(ROAD_X, ROAD_TOP), point(ROAD_X, ROAD_BOTTOM), point(-ROAD_X, ROAD_BOTTOM)];
   const offsets = [0, width, width + height, 2 * width + height];
@@ -37,15 +37,15 @@ export function arrivalRoutes(bus: Bus, layout = DEFAULT_LAYOUT): Point[][] {
     return [start, entry, ...via.map(c => c.p), point(dock, ROAD_TOP), point(dock, DOCK_Z)];
   });
 }
-export function arrivalRoute(bus: Bus, layout = DEFAULT_LAYOUT): Point[] {
+export function arrivalRoute(bus: DockedBus, layout = DEFAULT_LAYOUT): Point[] {
   return arrivalRoutes(bus, layout).sort((a, b) => routeLength(a) - routeLength(b))[0];
 }
-export function departureRoutes(bus: Bus, layout = DEFAULT_LAYOUT): Point[][] {
+export function departureRoutes(bus: DockedBus, layout = DEFAULT_LAYOUT): Point[][] {
   const { ROAD_X, ROAD_TOP, DOCK_Z } = layout;
-  const x = DOCK_X[bus.dock!];
+  const x = DOCK_X[bus.dock];
   return [-1, 1].map(side => [point(x, DOCK_Z), point(x, ROAD_TOP), point(side * (ROAD_X + 3), ROAD_TOP)]);
 }
-export function departureRoute(bus: Bus, layout = DEFAULT_LAYOUT): Point[] {
+export function departureRoute(bus: DockedBus, layout = DEFAULT_LAYOUT): Point[] {
   return departureRoutes(bus, layout).sort((a, b) => routeLength(a) - routeLength(b))[0];
 }
 
@@ -119,7 +119,7 @@ export class Traffic {
     return this.schedule(route, delay * (instant ? 70 / SPEED : 1)) * TICK + route.total / SPEED;
   }
   planArrival(bus: Bus, stops: number[], delay = 0, instant = false) {
-    const options = stops.flatMap(dock => arrivalRoutes({ ...bus, dock }, this.layout).map(points => ({ dock, points, distance: routeLength(points) })))
+    const options = stops.flatMap(dock => arrivalRoutes({ ...bus, status: 'arriving', dock }, this.layout).map(points => ({ dock, points, distance: routeLength(points) })))
       .sort((a, b) => a.distance - b.distance);
     let best: (typeof options[number] & { arrival: number }) | undefined;
     for (const option of options) {

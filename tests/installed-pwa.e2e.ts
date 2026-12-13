@@ -13,6 +13,7 @@ test('a real installation suppresses Dashboard install help until Bus Jam is uni
     await page.goto(baseURL!);
     const cdp = await context.newCDPSession(page);
     const { appId } = await cdp.send('Page.getAppId');
+    if (!appId) throw new Error('Chromium did not report a manifest ID for Bus Jam');
     const manifestUrl = await page.locator('link[rel=manifest]').evaluate(link => (link as HTMLLinkElement).href);
     expect(appId).toBe(new URL('/', manifestUrl).href);
     const manifest = await (await context.request.get(manifestUrl)).json();

@@ -12,6 +12,7 @@ A cozy 3D bus traffic puzzle, built with TypeScript, Three.js/WebGL, Tailwind CS
 - Two independently shuffled overflow lines alternate to refill every vacated space in the 24-person middle group.
 - **Anyone in the middle group** can board a matching bus. Matching passengers board together, then both side lines refill the middle together.
 - A full bus leaves and releases its stop. **Every bus gone = you win.**
+- When one stop remains, **Hint** previews boarding and refills before suggesting a bus. If every choice would immediately jam the stops, wait for traffic to clear or undo a dispatch.
 - Send several clear buses in quick succession. Each reserves its own stop immediately. Buses choose the quickest available stop and either direction around the border; booked trajectories keep crossing and opposing traffic clear.
 - With Sound enabled, a successful dispatch plays its tap sound. Trying to send another bus when all five stops are reserved plays two soft descending notes. If all stops fill without a match anywhere in the middle group, undo a dispatch or restart.
 - The game stats sit at the top center. Share and Install sit at the lower left, with undo, restart, and hints at the lower right. The floating gear menu contains sound, double speed, help, the keyboard bus list, and saved-progress status. Preferences persist on this device.
@@ -32,12 +33,19 @@ pnpm dev
 Open the URL printed by Vite, usually http://localhost:5173. The dev server binds to all network interfaces. A second device must be on a reachable network and use the host's actual IP address.
 
 ```sh
+pnpm check:tests
 pnpm test
 pnpm build
 pnpm exec playwright install chromium
 pnpm test:e2e
 pnpm preview
 ```
+
+The Pages workflow runs `pnpm verify:pages` against the final build with `PWA_BASE_URL` set to the deployment URL. It checks the manifest, the installed app identity, and the offline shell before upload.
+
+## Game architecture
+
+`src/game.ts` exposes the game rules. The modules in `src/engine/` generate seeded levels, validate saves, evaluate moves and coordinate trips. The renderer acknowledges completed trips and boarding groups through `RouteSession`. The HUD and dialogs live in `src/ui/`. When the depot settles, the frame loop sleeps until input, a view change or another animation wakes it.
 
 The browser tests exercise actual canvas picking, collisions, undo, group boarding behind other colors, bulk refills from both sides, concurrent dispatches, full-level completion, save migration, camera alignment on desktop/mobile, and offline reload. They run against the production build. Set `PLAY_URL` to a local Docker URL to check that deployment directly.
 
@@ -46,6 +54,8 @@ Route generation and saved-route validation run in a reusable Web Worker. If wor
 The responsiveness tests also exercise touch press feedback, finger jitter, cancelled gestures, immediate retry after a blocker leaves, worker failures, and repeated undo with CPU throttling. See [the performance review](docs/performance-review.md) for findings and measurement limits.
 
 ## Saved progress and offline play
+
+You can undo up to 40 dispatches during play. New saves keep the most recent undo checkpoint across reloads and level switches. If an older saved jam has no checkpoint, restart that route. If another tab has saved a newer board, reload the older tab to continue from the latest save.
 
 Bus Jam shows **Install Bus Jam** once each visit while installation is unconfirmed. Selecting **Not now** returns to play. The lower-left **Install** button reopens the same dialog. Reloading, opening another tab or returning from another page with Back starts a new visit. The dialog offers native installation when available, platform-specific instructions and the public game link. The Games Dashboard identifies its launches with `#from=games-dashboard` so Bus Jam can show in-app browser instructions. Confirmed installations hide the dialog and Install button.
 

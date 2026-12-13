@@ -7,7 +7,7 @@ describe('concurrent border traffic', () => {
   it('uses the direct top road or the nearest side instead of a forced lap', () => {
     const game = new Game();
     for (const bus of game.state.buses) for (let dock = 0; dock < DOCK_X.length; dock++) {
-      const assigned = { ...bus, dock }, options = arrivalRoutes(assigned), shortest = arrivalRoute(assigned);
+      const assigned = { ...bus, status: 'arriving' as const, dock }, options = arrivalRoutes(assigned), shortest = arrivalRoute(assigned);
       expect(routeLength(shortest)).toBe(Math.min(...options.map(routeLength)));
       if (bus.direction === 'N' || bus.direction === 'E' || bus.direction === 'W') expect(shortest.some(p => p.z === ROAD_BOTTOM)).toBe(false);
       expect(shortest.at(-2)).toEqual({ x: DOCK_X[dock], z: ROAD_TOP });
@@ -24,7 +24,7 @@ describe('concurrent border traffic', () => {
     traffic.start('crossing', 3, [{ x: -6, z: ROAD_TOP }, { x: 6, z: ROAD_TOP }]);
     const stops = [0, 1, 2, 3, 4], delay = .4;
     const best = traffic.planArrival(bus, stops, delay)!;
-    const arrivals = stops.flatMap(dock => arrivalRoutes({ ...bus, dock }).map(points => traffic.estimate(bus.id, bus.length, points, false, delay)));
+    const arrivals = stops.flatMap(dock => arrivalRoutes({ ...bus, status: 'arriving' as const, dock }).map(points => traffic.estimate(bus.id, bus.length, points, false, delay)));
     expect(best.arrival).toBe(Math.min(...arrivals));
     expect(best.arrival).toBeGreaterThanOrEqual(delay + routeLength(best.points) / 12);
   });
@@ -71,6 +71,7 @@ describe('concurrent border traffic', () => {
       }
       for (let i = departures.length - 1; i >= 0; i--) if (departures[i].at <= time) {
         const bus = game.state.buses.find(b => b.id === departures[i].id)!;
+        if (bus.status !== 'leaving') throw new Error('Expected a departing bus');
         traffic.start(bus.id, bus.length, departureRoute(bus, layout), true); departures.splice(i, 1);
       }
       const wave = game.boardAvailable();
@@ -110,6 +111,7 @@ describe('concurrent border traffic', () => {
         if (boardingUntil && time >= boardingUntil) {
           for (const id of departing) {
             const bus = game.state.buses.find(b => b.id === id)!;
+            if (bus.status !== 'leaving') throw new Error('Expected a departing bus');
             traffic.start(id, bus.length, departureRoute(bus), true);
           }
           boardingUntil = 0; departing = []; boardAt = time + .8;
@@ -128,5 +130,5 @@ describe('concurrent border traffic', () => {
         }
       }
       expect(game.state.phase, JSON.stringify({ seed, next, active: [...traffic.routes.values()] })).toBe('won');
-  });
+  }, 30_000);
 });

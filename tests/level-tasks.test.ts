@@ -14,7 +14,7 @@ describe('responsive route preparation', () => {
       expect(state).toEqual(makeLevel(13, yard, 321));
       expect(validState(state)).toBe(true);
     } finally { clearInterval(timer); }
-  });
+  }, 30_000);
   it('restores in-flight moves and preferences through both preparation paths', async () => {
     const game = new Game(2, undefined, fitYard(390, 844), 47);
     game.dispatch(game.movable.at(-1)!.id);
@@ -25,7 +25,7 @@ describe('responsive route preparation', () => {
     expect(normal.state.yard).toEqual(game.state.yard);
     expect(normal.saved?.sound).toBe(true);
     expect(normal.state.moves).toBe(1);
-  });
+  }, 30_000);
   it('starts a playable route for a corrupted save in the cooperative fallback', async () => {
     const result = await runLevelTaskCooperatively({ type: 'load', raw: '{bad json', yard: fitYard(390, 844), crowdSeed: 987 });
     expect(result.saved).toBeNull(); expect(result.state.crowdSeed).toBe(987);

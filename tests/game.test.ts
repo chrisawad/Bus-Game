@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Game, BUS_SCALE, DEFAULT_YARD, QUEUE_SIZE, STOP_COUNT, CROWD_BATCH_SIZE, makeLevel, collisionFor, bounds, busShape, validState, clone } from '../src/game';
+import { Game, moveBus, BUS_SCALE, DEFAULT_YARD, QUEUE_SIZE, STOP_COUNT, CROWD_BATCH_SIZE, makeLevel, collisionFor, bounds, busShape, validState, clone } from '../src/game';
 import { fitYard, yardForLevel } from '../src/yard';
 import { polygonsOverlap } from '../src/geometry';
 
@@ -13,7 +13,7 @@ describe('dense depot and group boarding', () => {
       expect(validState(state)).toBe(true);
       for (const bus of [...state.buses].reverse()) {
         expect(collisionFor(bus, state.buses)).toBeNull();
-        bus.status = 'gone';
+        moveBus(bus, { status: 'gone', dock: null });
       }
     }
   }, 30_000);
@@ -41,7 +41,7 @@ describe('dense depot and group boarding', () => {
         for (const other of state.buses) if (bus !== other) expect(polygonsOverlap(busShape(bus), busShape(other))).toBe(false);
       }
       for (const bus of [...state.buses].reverse()) {
-        expect(collisionFor(bus, state.buses)).toBeNull(); bus.status = 'gone';
+        expect(collisionFor(bus, state.buses)).toBeNull(); moveBus(bus, { status: 'gone', dock: null });
       }
     }
   }, 120_000);

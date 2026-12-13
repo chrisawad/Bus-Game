@@ -1,7 +1,12 @@
-export function setupSettings(trigger: HTMLButtonElement, panel: HTMLElement, closeButton: HTMLButtonElement) {
+export function setupSettings(trigger: HTMLButtonElement, panel: HTMLElement, closeButton: HTMLButtonElement, onClose?: () => void) {
   const native = Object.hasOwn(HTMLElement.prototype, 'popover');
   let open = false;
-  const reflect = (value: boolean) => { open = value; trigger.setAttribute('aria-expanded', String(value)); };
+  const reflect = (value: boolean) => {
+    if (open === value) return;
+    open = value;
+    trigger.setAttribute('aria-expanded', String(value));
+    if (!value) onClose?.();
+  };
   const close = () => {
     if (!open) return;
     if (native) panel.hidePopover(); else panel.hidden = true;

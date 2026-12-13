@@ -8,6 +8,8 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
+    "check:tests": "tsc -p tsconfig.tests.json --noEmit",
+    "verify:pages": "node scripts/verify-pages.mjs",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "icons": "node scripts/generate-icons.mjs"
