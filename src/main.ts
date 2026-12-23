@@ -24,8 +24,7 @@ let graphicsFailed = false;
 let session: RouteSession;
 let modal: DialogKind | null = null;
 let updateAvailable: (() => void) | null = null;
-let updatePrompted = false, installChecked = false, applyingUpdate = false;
-let installPrompted = false;
+let updatePrompted = false, applyingUpdate = false;
 const saves = new SaveManager();
 const audio = createGameAudio(progress);
 const { tone } = audio;
@@ -234,7 +233,6 @@ function showDialog(kind: DialogKind) {
   if (dialog.open) closeDialog();
   modal = kind;
   renderDialog(kind, { game, installFlow, restart, closeDialog, doUndo, applyUpdate });
-  if (kind === 'install') installPrompted = true;
 }
 function closeDialog() { stopCelebration(); el<HTMLDialogElement>('#dialog').close(); modal = null; }
 el('#dialog').addEventListener('close', () => {
@@ -290,25 +288,13 @@ const installFlow = setupInstall(el<HTMLButtonElement>('#install'), () => showDi
   if (installed) { closeDialog(); (graphicsFailed ? el('#loading-reload') : el('#settings')).focus(); }
   else syncInstallDialog(installFlow);
 });
-let visit = 0;
-function beginVisit() {
-  const current = ++visit;
-  installPrompted = modal === 'install';
-  installChecked = false;
-  void installFlow.checkVisit().then(() => {
-    if (current !== visit) return;
-    installChecked = true;
-    showPendingNotice();
-  });
-}
-beginVisit();
-window.addEventListener('pageshow', event => { if (event.persisted) beginVisit(); });
+void installFlow.checkVisit();
+window.addEventListener('pageshow', event => { if (event.persisted) void installFlow.checkVisit(); });
 document.addEventListener('visibilitychange', showPendingNotice);
 function showPendingNotice() {
   if (document.hidden || modal || applyingUpdate || settings.isOpen()) return;
   if (!graphicsFailed && (!ready || transitioning || game.state.phase !== 'playing')) return;
   if (updateAvailable && !updatePrompted) { updatePrompted = true; showDialog('update'); return; }
-  if (installChecked && !installPrompted && !installFlow.isInstalled()) showDialog('install');
 }
 const updateSW = registerSW({
   immediate: true,

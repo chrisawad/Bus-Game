@@ -1,3 +1,4 @@
+import { STOP_COUNT } from '../engine/model';
 import { fitYard } from '../yard';
 import { el, icon } from './dom';
 
@@ -6,7 +7,7 @@ export function playArea() {
   const overlaps = (box: DOMRect) => box.right > board.left && box.left < board.right && box.width > 0;
   const boxes = (selectors: string) => Array.from(document.querySelectorAll(selectors), node => node.getBoundingClientRect()).filter(overlaps);
   const top = Math.max(0, ...boxes('.brand, .level-header, .header-actions').map(box => box.bottom - board.top)) + 4;
-  const bottom = Math.max(0, ...boxes('.control-bar, .app-actions').map(box => board.bottom - box.top)) + 4;
+  const bottom = Math.max(0, ...boxes('.control-bar, .app-actions, .bottom-actions .stop-readout').map(box => board.bottom - box.top)) + 4;
   return { width: Math.max(1, board.width - 8), height: Math.max(1, board.height - top - bottom), centerOffset: (top - bottom) / 2 };
 }
 export function currentYard() {
@@ -15,6 +16,9 @@ export function currentYard() {
 }
 
 export function mountGame() {
+  // The header and compact action row share the same readout. The live label stays on the board.
+  const stopReadout = '<div class="stop-readout" aria-hidden="true"><span class="stat-label">STOPS</span>' +
+    '<span class="count"></span><span class="berths">' + '<i></i>'.repeat(STOP_COUNT) + '</span></div>';
   el('#app').innerHTML = `
 <div class="app-shell">
   <header class="site-header">
@@ -23,13 +27,14 @@ export function mountGame() {
       <span>Bus <span class="brand-light">Jam</span><span class="brand-period">.</span></span>
     </a>
     <div class="level-header flex items-center justify-between">
-      <div class="flex items-center gap-3"><button class="level-badge" id="level-badge" type="button" aria-label="Change level" aria-haspopup="dialog" title="Change level">01</button>
+      <div class="flex items-center gap-3"><button class="level-badge" id="level-badge" type="button" aria-label="Change level" aria-haspopup="dialog" title="Change level"><span class="small-level">LEVEL</span> <b id="current-level">01</b></button>
         <div><div class="eyebrow level-eyebrow">LEVEL</div><h1 id="level-name"></h1></div>
       </div>
       <div class="level-stats flex items-center">
         <div><span class="stat-label">BUSES LEFT</span><strong id="buses-left"></strong></div>
         <span class="stat-divider"></span>
         <div><span class="stat-label">BOARDED</span><strong><span id="boarded">0</span><span class="stat-total" id="total"></span></strong></div>
+        <span class="stat-divider stop-divider"></span>${stopReadout}
       </div>
     </div>
     <div class="header-actions flex items-center">
@@ -47,6 +52,7 @@ export function mountGame() {
         <p id="status" role="status" aria-live="polite"></p>
       </div>
       <div class="bottom-actions">
+        ${stopReadout}
         <div class="app-actions">
           <button class="share-button" id="share" type="button">${icon('share')}<span>Share</span></button>
           <button class="install-button" id="install" type="button" aria-haspopup="dialog" aria-label="Install Bus Jam">${icon('download')} Install</button>

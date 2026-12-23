@@ -12,7 +12,7 @@ function noNativeInstall() {
   window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); event.stopImmediatePropagation(); }, true);
 }
 
-test('offers the same dialog each visit, stays dismissed during play and can be reopened', async ({ page, context }) => {
+test('keeps the install guide on demand through play, reloads, Back and dashboard visits', async ({ page, context }) => {
   await context.addInitScript(noNativeInstall);
   await context.addInitScript(() => {
     localStorage.setItem('glow-trail-installed', '1');
@@ -21,6 +21,8 @@ test('offers the same dialog each visit, stays dismissed during play and can be 
   });
   await page.goto('./');
   const dialog = page.getByRole('dialog', { name: 'Install Bus Jam' });
+  await expect(dialog).toBeHidden();
+  await page.locator('#install').click();
   await expect(dialog).toHaveAccessibleDescription(description);
   await expect(dialog.locator('#install-manual > p')).toHaveText('Open Bus Jam in Chrome or Edge and choose the install option in the address bar or browser menu.');
   await expect(dialog.getByText('Copy the game link', {exact:true})).toBeVisible();
@@ -38,24 +40,34 @@ test('offers the same dialog each visit, stays dismissed during play and can be 
     x: Number((node as HTMLElement).dataset.screenX), y: Number((node as HTMLElement).dataset.screenY),
   }));
   await page.locator('#scene canvas').click({ position: bus });
+  await expect.poll(() => page.evaluate(() => {
+    const readout = document.querySelector<HTMLElement>('.stop-readout')!;
+    const open = readout.querySelectorAll('.berths i:not(.taken)').length;
+    return readout.textContent?.includes(open + ' open') && document.querySelector('#stops-status')!.textContent!.startsWith(open + ' ');
+  })).toBe(true);
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).active.moves, key)).toBe(1);
   await page.locator('#install').click();
   await expect(dialog).toHaveAccessibleDescription(description);
   await dialog.getByRole('button', {name:'Not now'}).click();
 
   await page.reload();
-  await expect(dialog).toBeVisible(); await dialog.getByRole('button', {name:'Not now'}).click();
+  await expect(page.locator('#scene')).toHaveAttribute('aria-busy', 'false');
+  await expect(dialog).toBeHidden();
   await page.goto('about:blank'); await page.goBack();
-  await expect(dialog).toBeVisible(); await dialog.getByRole('button', {name:'Not now'}).click();
+  await expect(page.locator('#scene')).toHaveAttribute('aria-busy', 'false');
+  await expect(dialog).toBeHidden();
   // Also exercise page restoration when the browser preserves this document.
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true})));
-  await expect(dialog).toBeVisible();
+  await expect(page.locator('#scene')).toHaveAttribute('aria-busy', 'false');
+  await expect(dialog).toBeHidden();
   const fresh = await context.newPage();
   await fresh.goto('./#from=games-dashboard');
+  await expect(fresh.getByRole('dialog')).toBeHidden();
+  await fresh.locator('#install').click();
   await expect(fresh.getByRole('dialog', {name:'Install Bus Jam'})).toHaveAccessibleDescription(description);
 });
 
-test('dashboard entry shows exact platform steps despite stale signals and a denied or hung lookup', async ({ page }, info) => {
+test('the dashboard install action shows exact platform steps despite stale signals and a denied or hung lookup', async ({ page }, info) => {
   const apple = info.project.name === 'mobile';
   await page.addInitScript(noNativeInstall);
   await page.addInitScript(apple => {
@@ -72,7 +84,21 @@ test('dashboard entry shows exact platform steps despite stale signals and a den
   const path = './?level=7#from=games-dashboard&route=test';
   await page.goto(path);
   const dialog = page.getByRole('dialog', {name:'Install Bus Jam'});
+  await expect(dialog).toBeHidden();
+  await page.locator('#install').click();
   await expect(dialog).toHaveAccessibleDescription(description);
+  const readability = await dialog.getByRole('listitem').first().evaluate(item => {
+    const style = getComputedStyle(item);
+    const background = getComputedStyle(item.closest('dialog')!).backgroundColor;
+    function luminance(rgb: string) {
+      const [r, g, b] = rgb.match(/\d+/g)!.map(c => Number(c) / 255)
+        .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+      return .2126 * r + .7152 * g + .0722 * b;
+    }
+    return { size: parseFloat(style.fontSize), contrast: (luminance(background) + .05) / (luminance(style.color) + .05) };
+  });
+  expect(readability.size).toBeGreaterThanOrEqual(14);
+  expect(readability.contrast).toBeGreaterThanOrEqual(4.5);
   await expect(dialog.getByRole('listitem')).toHaveText(apple ? [
     'Use Open in Safari in this window’s menu, or copy the game link below and open it in Safari. Tap Share.',
     'Choose Add to Home Screen. Turn on Open as Web App if offered, then tap Add.',
@@ -108,6 +134,8 @@ test('only the dialog’s Install app button invokes native installation', async
   }}));
   await page.goto('./');
   const dialog = page.getByRole('dialog', {name:'Install Bus Jam'});
+  await expect(dialog).toBeHidden();
+  await page.locator('#install').click();
   await expect(dialog.getByRole('button', {name:'Install app'})).toBeFocused();
   await expect(dialog.locator('summary')).toBeHidden();
   await dialog.getByRole('button', {name:'Not now'}).click();
@@ -139,6 +167,8 @@ test('Dashboard install switches between compact native controls and the usable 
   const install = dialog.getByRole('button', { name: 'Install app', exact: true });
   const dismiss = dialog.getByRole('button', { name: 'Not now' });
   const manual = dialog.locator('#install-manual');
+  await expect(dialog).toBeHidden();
+  await page.locator('#install').click();
   await expect(dialog).toHaveAccessibleDescription(description);
   await expect(install).toBeFocused();
   await expect(manual).toBeHidden();

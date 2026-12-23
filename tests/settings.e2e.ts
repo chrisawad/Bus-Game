@@ -1,16 +1,6 @@
 import { test, expect } from '@playwright/test';
 const key = 'bus-jam-v1';
 const expectedShareUrl = 'https://buses.chrisawad.com/';
-test.beforeEach(async ({ page }) => {
-  // Exercise Settings with the Install action still available after dismissal.
-  await page.addInitScript(() => {
-    const observer = new MutationObserver(() => {
-      const dismiss = document.querySelector<HTMLButtonElement>('dialog[open] #install-description ~ [data-action="close"]');
-      if (dismiss) { observer.disconnect(); dismiss.click(); }
-    });
-    observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
-  });
-});
 
 test('Share stays at the lower left, keeps stats centered and sends the public game URL', async ({ page }, info) => {
   await page.addInitScript(() => {
@@ -90,18 +80,20 @@ test('changes levels from the badge or Settings and restores a parked route', as
   const original = await active();
   await page.locator('#level-badge').click();
   const field = page.getByLabel('Level number'), play = page.getByRole('button', { name: 'Play level', exact: true });
+  await expect(page.locator('#level-number')).toHaveCount(1);
+  await expect(field).toHaveAttribute('id', 'level-number');
   await expect(field).toBeFocused();
   await field.fill('10000'); await play.click();
   expect(await field.evaluate(node => (node as HTMLInputElement).validity.rangeOverflow)).toBe(true);
   await field.fill('5'); await field.press('Enter');
-  await expect(page.locator('#level-badge')).toHaveText('05');
+  await expect(page.locator('#current-level')).toHaveText('05');
   expect((await active()).buses).toHaveLength(40);
   await page.reload();
-  await expect(page.locator('#level-badge')).toHaveText('05');
+  await expect(page.locator('#current-level')).toHaveText('05');
   await page.locator('#settings').click(); await page.locator('#choose-level').click();
   await expect(field).toHaveValue('5');
   await field.fill('1'); await play.click();
-  await expect(page.locator('#level-badge')).toHaveText('01');
+  await expect(page.locator('#current-level')).toHaveText('01');
   const restored = await active();
   expect(restored.moves).toBe(1); expect(restored.crowdSeed).toBe(original.crowdSeed);
   await page.locator('#level-badge').press('Enter'); await page.keyboard.press('Escape');
@@ -199,7 +191,7 @@ test('the game-screen Install action offers help before prompting and hides afte
     window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); event.stopImmediatePropagation(); }, true);
   });
   await page.goto('./'); await expect(page.locator('#scene canvas')).toBeVisible();
-  await expect(page.locator('#install-description')).toHaveCount(1);
+  await expect(page.locator('#install-description')).toHaveCount(0);
   await expect(page.locator('#dialog')).toBeHidden();
   await page.getByRole('button', { name: 'Install Bus Jam', exact: true }).click();
   await expect(page.locator('#dialog-title')).toHaveText('Install Bus Jam');

@@ -130,7 +130,7 @@ dialog::backdrop { overflow:hidden;overscroll-behavior:contain; }
 #level-form label { display:block;font-size:.9rem;font-weight:650; }
 #level-number { display:block;inline-size:8rem;min-block-size:44px;margin:.65rem auto 1.25rem;padding:.3rem .6rem;border:1px solid #9caf95;border-radius:.65rem;background:white;color:#294c3d;font:inherit;font-size:1.4rem;text-align:center; }
 #share-link,#install-link { display:block;inline-size:100%;margin:.65rem 0 1rem;padding:.65rem;border:1px solid #9caf95;border-radius:.65rem;background:white;color:#294c3d;font:inherit; }
-#install-copy { margin-block:1rem;padding:.65rem .85rem;border:1px solid #c8d6c1;border-radius:.7rem;text-align:start;font-size:.85rem; }
+#install-copy { margin-block:1rem;padding:.65rem .85rem;border:1px solid #c8d6c1;border-radius:.7rem;text-align:start;font-size:.94rem; }
 #install-copy summary { cursor:pointer;font-weight:650; }
 #install-copy button { border:1px solid #b4c6ad;color:#395d40; }
 #dialog-content [role=status]:empty { margin:0; }
@@ -141,7 +141,9 @@ dialog::backdrop { overflow:hidden;overscroll-behavior:contain; }
 #dialog-content p { margin:0 0 1.2rem;font-size:.8rem;color:#7c9070;line-height:1.8; }
 .help-rules { margin:1.25rem 0;padding-inline-start:1.25rem;text-align:start;display:grid;gap:.85rem;color:#7c9070;font-size:.75rem;line-height:1.7; }
 .help-rules strong { color:#4b7146; }
-.install-steps { list-style:decimal; }
+.install-steps { list-style: decimal; color: #435e49; font-size: .94rem; line-height: 1.5; }
+.install-steps strong { color: #315f3c; }
+#dialog-content #install-manual p, #dialog-content #install-status { color: #435e49; font-size: .94rem; line-height: 1.5; }
 .install-link { color:#365e40;text-decoration:underline; }
 #dialog-content .help-note { padding:.75rem;background:#edf2e4;border-radius:.6rem;font-size:.7rem;text-align:start; }
 .dialog-primary,.dialog-secondary { display:flex;align-items:center;justify-content:center;gap:.6rem;inline-size:100%;padding:.8rem 1rem;border:0;border-radius:.7rem;background:#668c5f;color:white;font-size:.8rem;font-weight:650; }
@@ -174,3 +176,65 @@ dialog::backdrop { overflow:hidden;overscroll-behavior:contain; }
   .hint-button { min-inline-size:2.75rem;flex-direction:column;gap:0;padding:.2rem .45rem; }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important;transition-duration:.01ms!important; } }
+
+.site-header .level-header { gap: 10px; padding-inline-end: 12px; background: #fffef6 }
+.site-header .level-stats { gap: 10px; text-align: center }
+.site-header .stat-label { font-size: .69rem; letter-spacing: .03em; line-height: 1.2; color: #415e45; font-weight: 700 }
+.site-header .stat-total { color: #476046; font-size: .78rem; font-weight: 650 }
+.site-header .level-stats strong { font-size: 1.22rem; line-height: 1.2 }
+.site-header #level-badge { font-size: .95rem; color: #2b5738; background: #e1ecd5; border: 1px solid #c5d6b6; border-radius: 11px; min-width: 44px; min-height: 44px; align-content: center; gap: 2px }
+#level-badge .small-level { font-size: .62rem; line-height: 1.05; font-weight: 800; letter-spacing: .03em }
+#level-badge b { line-height: 1.15 }
+#hint { background: #3a6947; color: white; border-color: #335f3f; box-shadow: 0 3px 0 #254d33 }
+#undo:not(:disabled),#retry,.share-button,.install-button { color: #315f40 }
+.stop-readout { color: #285535; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 1px; white-space: nowrap }
+.stop-readout .berths { display: flex; gap: 3px; margin-block-start: 2px }
+.berths > i { display: block; inline-size: 9px; block-size: 8px; background: #478055; border: 1px solid #377047; border-radius: 2px }
+.berths > i.taken { background: #fff; border-color: #7b8c7b }
+.stop-readout .count { font-size: .84rem; font-weight: 800; line-height: 1.1 }
+.stop-readout .stat-label { font-size: .66rem }
+.site-header .brand-mark { background: #47734c }
+@media (max-width:429px) {
+  .site-header .level-header { gap: 7px; padding-inline-end: 8px }
+  .site-header .level-stats { gap: 6px }
+  .site-header .stat-label { font-size: .635rem; letter-spacing: 0 }
+  .site-header .stat-total { font-size: .73rem }
+  .site-header .level-stats strong { font-size: 1.11rem }
+  .berths > i { inline-size: 8px; block-size: 7px }
+  .stop-readout .berths { gap: 2px }
+}
+.bottom-actions > .stop-readout { display: none }
+@media (max-width:369px) {
+  .level-stats .stop-readout,.level-stats .stop-divider { display: none }
+  .site-header .level-header { gap: 9px }
+  .site-header .stat-label { font-size: .67rem }
+  .bottom-actions>.stop-readout { position: absolute; inset-inline-end: 0; inset-block-end: 56px; display: flex; flex-direction: row; gap: 6px; background: #fffef6; min-height: 34px; border-radius: 11px; padding: 6px 10px; box-shadow: 0 3px 16px #213c6015 }
+  .bottom-actions>.stop-readout .stat-label { font-size: .68rem; line-height: 1; font-weight: 700; color: #375f3f }
+  .bottom-actions>.stop-readout .berths { margin-top: 0; gap: 2px }
+  .bottom-actions>.stop-readout .berths > i { inline-size: 9px; block-size: 11px }
+}
+@media (min-width:700px) {
+  .site-header .level-stats { gap: 17px }
+  .site-header .stat-label { font-size: .74rem }
+  .site-header .stat-total { font-size: .9rem }
+  .site-header .level-stats strong { font-size: 1.38rem }
+  .stop-readout .count { font-size: .98rem }
+  .berths > i { inline-size: 11px }
+}
+#dialog-content #install-description { color: #435e49; font-size: 1rem; line-height: 1.48; text-wrap: pretty; margin: 10px auto 20px }
+#dialog-content #guide-install { font-size: 1rem; background: #3c6947; color: white; min-height: 48px; border-radius: 13px; font-weight: 750 }
+#dialog-content:has(#install-description) [data-action="close"] { font-size: .965rem; background: #eef2e8; color: #37573e; font-weight: 700; min-height: 44px; margin-top: 12px; border-radius: 13px }
+#dialog-content:has(#install-description) .dialog-emblem { color: #315f3c; margin: 0 auto 14px }
+#dialog-content:has(#install-description) #dialog-title { font-size: 1.65rem; margin: 0 }
+@media (max-height:400px) {
+  #dialog:has(#install-description) { width: min(93vw,486px); padding: 18px 22px }
+  #dialog-content:has(#install-description) { display: grid; grid-template-columns: 1fr 1fr; align-items: center; column-gap: 13px }
+  #dialog-content:has(#install-description) :is(.dialog-emblem,#dialog-title,#install-description,#install-manual,#install-status) { grid-column: 1/-1 }
+  #dialog-content:has(#guide-install:not([hidden])) #guide-install { grid-area: 4/1 }
+  #dialog-content:has(#guide-install:not([hidden])) [data-action="close"] { grid-area: 4/2 }
+  #dialog-content:has(#install-description) .dialog-emblem { width: 45px; height: 45px; margin-bottom: 7px }
+  #dialog-content:has(#install-description) #install-description { margin: 8px 0 12px; font-size: .94rem }
+  #dialog-content:has(#install-description) #guide-install { grid-column: 1 }
+  #dialog-content:has(#install-description) [data-action="close"] { grid-column: 1/-1; margin: 0; min-height: 48px }
+}
+#install { background: #e9f3e3; color: #284d36; border: 1px solid #759579 }

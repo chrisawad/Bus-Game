@@ -39,6 +39,8 @@ test('a real installation suppresses Dashboard install help until Bus Jam is uni
 
     await cdp.send('PWA.uninstall', { manifestId: appId });
     await dashboardVisit.reload();
+    await expect(dashboardVisit.getByRole('dialog')).toBeHidden();
+    await dashboardVisit.locator('#install').click();
     await expect(dashboardVisit.getByRole('dialog', { name: 'Install Bus Jam' })).toBeVisible();
   } finally {
     await context.close();

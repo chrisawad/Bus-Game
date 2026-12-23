@@ -100,13 +100,7 @@ export function setupInstall(button: HTMLButtonElement, openDialog: () => void, 
   };
   button.addEventListener('click', () => { if (!isInstalled()) openDialog(); });
   reflect();
-  // Give fast local confirmations priority without depending on a host WebView
-  // ever answering. A later positive result still updates the open UI.
-  const checkVisit = () => new Promise<void>(resolve => {
-    const timeout = setTimeout(resolve, 1500);
-    void checkRelated().then(() => { clearTimeout(timeout); resolve(); });
-  });
-  return { checkVisit, externalLaunch, isInstalled, canPrompt, request, clearMessage() { message = ''; },
+  return { checkVisit: () => checkRelated(), externalLaunch, isInstalled, canPrompt, request, clearMessage() { message = ''; },
     get busy() { return busy; }, get message() { return message; } };
 }
 

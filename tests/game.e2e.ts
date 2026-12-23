@@ -44,6 +44,11 @@ test('shows the warm depot, short feeder queues, and real diagonal buses', async
   await expect(page.locator('.stops-label')).toHaveCount(0);
   await expect(page.locator('#status-strip')).toBeHidden();
   const counter = (await page.locator('.level-header').boundingBox())!;
+  await expect(page.locator('#level-badge .small-level')).toBeInViewport({ ratio: 1 });
+  const number = (await page.locator('#current-level').boundingBox())!;
+  const stats = (await page.locator('.level-stats').boundingBox())!;
+  expect(number.x + number.width).toBeLessThanOrEqual(stats.x);
+  expect(number.y).toBeGreaterThanOrEqual(counter.y);
   await expect(page.getByText('BOARDED', { exact: true })).toBeVisible();
   await expect(page.locator('#boarded')).toHaveText('0');
   const actions = (await page.locator('.header-actions').boundingBox())!;
@@ -293,9 +298,9 @@ test('clears the full dense level with concurrent traffic, then advances and res
   expect(finished.active.boarded).toBe(finished.active.totalPassengers);
   await page.screenshot({ path: 'test-results/' + info.project.name + '-won.png', fullPage: true });
   await page.locator('[data-action="next"]').click();
-  await expect(page.locator('#level-badge')).toHaveText('02');
+  await expect(page.locator('#current-level')).toHaveText('02');
   expect((await read(page)).active.buses).toHaveLength(25);
-  await page.reload(); await expect(page.locator('#level-badge')).toHaveText('02');
+  await page.reload(); await expect(page.locator('#current-level')).toHaveText('02');
   expect((await read(page)).completed).toContain(1);
 });
 test('keeps earlier achievements, recovers invalid saves, and reloads offline', async ({ page, context }) => {
@@ -309,10 +314,10 @@ test('keeps earlier achievements, recovers invalid saves, and reloads offline', 
     if (mode === 'invalid') localStorage.setItem(key, '{"version":7,"active":{"level":-9}}');
     sessionStorage.setItem('save-fixture-mode', 'normal');
   }, key);
-  await page.goto('./'); await expect(page.locator('#level-badge')).toHaveText('03');
+  await page.goto('./'); await expect(page.locator('#current-level')).toHaveText('03');
   expect((await read(page)).completed).toEqual([1, 2]);
   await page.evaluate(() => sessionStorage.setItem('save-fixture-mode', 'invalid'));
-  await page.reload(); await expect(page.locator('#level-badge')).toHaveText('01');
+  await page.reload(); await expect(page.locator('#current-level')).toHaveText('01');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.reload(); await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await context.setOffline(true); await page.reload();

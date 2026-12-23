@@ -48,7 +48,9 @@ export function createHud(selectBus: (id: string) => void) {
   const root = el('#bus-controls');
   const controls = new Map<string, HTMLButtonElement>();
   const board = el('#scene');
-  const badge = el('#level-badge'), name = el('#level-name');
+  const badge = el('#level-badge'), number = el('#current-level'), name = el('#level-name');
+  const readouts = document.querySelectorAll<HTMLElement>('.stop-readout .count');
+  const meters = document.querySelectorAll<HTMLElement>('.stop-readout .berths');
   const left = el('#buses-left'), boarded = el('#boarded'), total = el('#total');
   const bar = el('#progress-bar'), progress = el('.board-progress'), stops = el('#stops-status');
   const undo = el<HTMLButtonElement>('#undo');
@@ -70,7 +72,9 @@ export function createHud(selectBus: (id: string) => void) {
     board.dataset.boarding = String(boarding);
     board.dataset.inTransit = String(s.buses.filter(bus => bus.status === 'arriving' || bus.status === 'leaving').length);
     undo.disabled = !game.history.length;
-    setText(badge, String(s.level).padStart(2, '0'));
+    const level = String(s.level).padStart(2, '0');
+    setText(number, level);
+    badge.setAttribute('aria-label', 'Level ' + level + ' · Change level');
     setText(name, names[(s.level - 1) % names.length]);
     setText(left, String(game.remaining));
     setText(boarded, String(s.boarded));
@@ -80,6 +84,10 @@ export function createHud(selectBus: (id: string) => void) {
     progress.setAttribute('aria-valuenow', String(Math.round(percent)));
     const count = game.availableStops.length;
     setText(stops, count + (count === 1 ? ' stop open' : ' stops open'));
+    for (const label of readouts) setText(label, count + ' open');
+    for (const meter of meters) {
+      Array.from(meter.children).forEach((segment, i) => segment.classList.toggle('taken', i >= count));
+    }
 
     const waiting = new Set(s.queue.map(person => person.color));
     const added = document.createDocumentFragment();

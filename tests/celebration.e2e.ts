@@ -37,5 +37,5 @@ test('plays Arrow Cube’s celebration only on a newly finished route', async ({
   await expect(canvas).toBeHidden();
   expect(await page.evaluate(() => Reflect.get(window, '__winSounds'))).toEqual([]);
   await page.locator('[data-action="next"]').click();
-  await expect(page.locator('#level-badge')).toHaveText('02');
+  await expect(page.locator('#current-level')).toHaveText('02');
 });
