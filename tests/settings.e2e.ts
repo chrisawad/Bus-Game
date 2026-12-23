@@ -41,6 +41,18 @@ test('Share stays at the lower left, keeps stats centered and sends the public g
     });
     if (size === viewport) await page.screenshot({ path: info.outputPath('share-controls.png') });
   }
+  // A wider system font must not push the statistics into either corner control.
+  await page.addStyleTag({ content: '.site-header { font-family: Verdana, "DejaVu Sans", sans-serif }' });
+  for (const width of [320, 375, 384, 390, 430]) {
+    await page.setViewportSize({ width, height: 640 });
+    const stats = (await page.locator('.level-header').boundingBox())!;
+    const home = (await page.locator('.brand').boundingBox())!;
+    const settings = (await page.locator('#settings').boundingBox())!;
+    expect(stats.x + stats.width / 2).toBeCloseTo(width / 2, 0);
+    expect(stats.x).toBeGreaterThanOrEqual(home.x + home.width);
+    expect(stats.x + stats.width).toBeLessThanOrEqual(settings.x);
+    expect(await page.locator('.level-header').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
 });
 
 test('Share respects cancellation and offers the public link when native sharing is unavailable', async ({ page }) => {

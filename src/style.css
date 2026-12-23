@@ -20,7 +20,7 @@ p,li { text-wrap:pretty; }
   inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
   container:game / size;
 }
-.site-header { position:absolute;inset-block-start:.75rem;inset-inline:.75rem;z-index:4;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:.5rem;pointer-events:none; }
+.site-header { position:absolute;inset-block-start:.75rem;inset-inline:.75rem;z-index:4;display:grid;grid-template-columns:2.75rem minmax(0,1fr) 2.75rem;align-items:center;gap:.5rem;pointer-events:none; }
 .site-header a,.site-header button { pointer-events:auto; }
 .brand { justify-self:start;min-block-size:2.75rem;text-decoration:none; }
 .brand>span:last-child { display:none; }
@@ -177,8 +177,9 @@ dialog::backdrop { overflow:hidden;overscroll-behavior:contain; }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important;transition-duration:.01ms!important; } }
 
-.site-header .level-header { gap: 10px; padding-inline-end: 12px; background: #fffef6 }
-.site-header .level-stats { gap: 10px; text-align: center }
+/* Keep the two icon tracks equal even when a system font has wider capitals. */
+.site-header .level-header { justify-self: center; max-inline-size: 100%; min-inline-size: 0; gap: 10px; padding-inline-end: 12px; background: #fffef6 }
+.site-header .level-stats { min-inline-size: 0; gap: 10px; text-align: center }
 .site-header .stat-label { font-size: .69rem; letter-spacing: .03em; line-height: 1.2; color: #415e45; font-weight: 700 }
 .site-header .stat-total { color: #476046; font-size: .78rem; font-weight: 650 }
 .site-header .level-stats strong { font-size: 1.22rem; line-height: 1.2 }
@@ -194,20 +195,22 @@ dialog::backdrop { overflow:hidden;overscroll-behavior:contain; }
 .stop-readout .count { font-size: .84rem; font-weight: 800; line-height: 1.1 }
 .stop-readout .stat-label { font-size: .66rem }
 .site-header .brand-mark { background: #47734c }
-@media (max-width:429px) {
+@container game (inline-size < 29rem) {
+  .site-header { inset-inline: .5rem; column-gap: .25rem }
+  .site-header .level-header > .flex:first-child { gap: 0 }
   .site-header .level-header { gap: 7px; padding-inline-end: 8px }
   .site-header .level-stats { gap: 6px }
-  .site-header .stat-label { font-size: .635rem; letter-spacing: 0 }
+  .site-header .stat-label { font-size: .635rem; letter-spacing: 0; white-space: normal }
   .site-header .stat-total { font-size: .73rem }
   .site-header .level-stats strong { font-size: 1.11rem }
   .berths > i { inline-size: 8px; block-size: 7px }
   .stop-readout .berths { gap: 2px }
 }
 .bottom-actions > .stop-readout { display: none }
-@media (max-width:369px) {
+@container game (inline-size < 24rem) {
   .level-stats .stop-readout,.level-stats .stop-divider { display: none }
-  .site-header .level-header { gap: 9px }
-  .site-header .stat-label { font-size: .67rem }
+  .site-header .level-header { gap: 6px }
+  .site-header .level-stats { gap: 5px }
   .bottom-actions>.stop-readout { position: absolute; inset-inline-end: 0; inset-block-end: 56px; display: flex; flex-direction: row; gap: 6px; background: #fffef6; min-height: 34px; border-radius: 11px; padding: 6px 10px; box-shadow: 0 3px 16px #213c6015 }
   .bottom-actions>.stop-readout .stat-label { font-size: .68rem; line-height: 1; font-weight: 700; color: #375f3f }
   .bottom-actions>.stop-readout .berths { margin-top: 0; gap: 2px }
