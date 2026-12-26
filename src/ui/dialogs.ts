@@ -35,13 +35,13 @@ export function renderDialog(kind: DialogKind, options: DialogOptions) {
       '<input id="share-link" type="url" readonly autofocus value="' + publicGameUrl + '">' +
       '<button class="dialog-primary" data-action="close">Done</button>';
   } else if (kind === 'help') {
-    content.innerHTML = '<div class="dialog-emblem">' + icon('bus') + '</div><div class="eyebrow">WELCOME TO THE DEPOT</div><h2 id="dialog-title">A busload of possibility.</h2>' +
-      '<p>Clear every bus to finish your route. Here’s how:</p><ol class="help-rules">' +
+    content.innerHTML = '<div class="dialog-emblem">' + icon('bus') + '</div><h2 id="dialog-title">How to play</h2>' +
+      '<p>Get every passenger home by clearing the depot.</p><ol class="help-rules">' +
       '<li><strong>Follow the arrow.</strong> Tap a bus to drive forward. If another bus blocks it, it bumps and returns to its spot.</li>' +
-      '<li><strong>Pick your colors.</strong> A clear bus circles the border into a free stop. All five stops are always unlocked.</li>' +
-      '<li><strong>Match the whole middle.</strong> Anyone in the middle group can board a bus of their color. Matching passengers move together, then both side lines alternate to fill all the empty spaces.</li>' +
-      '<li><strong>Fill it and free it.</strong> A full bus drives off and opens its stop. You win when every bus is gone.</li></ol>' +
-      '<p class="help-note">Send several clear buses in quick succession. Stops are reserved immediately, and buses share the border road. Undo and hints are always available.</p>' +
+      '<li><strong>Leave room.</strong> Each bus reserves one of five stops as soon as it leaves the yard.</li>' +
+      '<li><strong>Match the middle group.</strong> Only the people in the middle can board. Tap a shape in the waiting counts to light up matching buses and passengers. Tap it again to clear.</li>' +
+      '<li><strong>Fill the bus.</strong> Passengers of the same color board together. The side lines refill the middle. A full bus drives off and frees its stop.</li></ol>' +
+      '<p class="help-note">Use Hint to find a clear exit or Undo to take back a move. In Settings, turn Match guide on or off, or open Bus list to play with the keyboard.</p>' +
       '<button class="dialog-primary" data-action="close">Let’s roll ' + icon('arrow') + '</button>';
   } else if (kind === 'retry') {
     content.innerHTML = '<div class="dialog-emblem">' + icon('reset') + '</div><div class="eyebrow">A FRESH PERSPECTIVE</div><h2 id="dialog-title">Take it from the top?</h2>' +

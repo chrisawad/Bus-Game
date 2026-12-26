@@ -149,6 +149,55 @@ test('floating settings support keyboard dismissal, saved preferences, and help'
   expect((await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key)).active.crowdSeed).toBe(saved.active.crowdSeed);
 });
 
+test('the match guide fits compact screens and remembers the preference without changing the route', async ({ page }) => {
+  await page.goto('./');
+  const board = page.locator('#scene');
+  await expect(board).toHaveAttribute('aria-busy', 'false');
+  const read = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key);
+  const initial = (await read()).active;
+  const guide = page.getByRole('group', { name: /Waiting in the middle/ });
+  const shapes = guide.getByRole('button');
+  await expect(shapes).toHaveCount(6);
+  for (const [width, height] of [[320, 568], [390, 844], [568, 320], [844, 390], [992, 720], [1366, 860]]) {
+    await page.setViewportSize({ width, height });
+    const problems = await guide.evaluate(root => {
+      const buttons = [...root.querySelectorAll('button')];
+      const other = [...document.querySelectorAll('.brand, .level-stats, #level-badge, #settings, .bottom-actions button')];
+      return buttons.filter(button => {
+        const box = button.getBoundingClientRect();
+        return box.width < 44 || box.height < 44 || box.left < 0 || box.top < 0 ||
+          box.right > innerWidth || box.bottom > innerHeight || button.scrollWidth > button.clientWidth + 1 ||
+          [...other, ...buttons].some(node => {
+            const b = node.getBoundingClientRect();
+            return node !== button && b.width && b.left < box.right && b.right > box.left && b.top < box.bottom && b.bottom > box.top;
+          });
+      }).map(button => button.dataset.route);
+    });
+    expect(problems, width + ' × ' + height).toEqual([]);
+  }
+  await page.setViewportSize({ width: 568, height: 320 });
+  await guide.locator('button:enabled').first().click();
+  const preference = page.getByRole('button', { name: 'Match guide' });
+  await page.locator('#settings').click();
+  await expect(preference).toHaveAttribute('aria-pressed', 'true');
+  await preference.press('Enter');
+  await expect(guide).toBeHidden();
+  await page.reload();
+  await expect(board).toHaveAttribute('aria-busy', 'false');
+  await expect(guide).toBeHidden();
+  expect((await read()).active).toEqual(initial);
+  await page.locator('#settings').click();
+  await expect(preference).toHaveAttribute('aria-pressed', 'false');
+  await preference.click();
+  await expect(guide).toBeVisible();
+  await expect(guide.locator('[aria-pressed="true"]')).toHaveCount(0);
+  const summary = page.locator('#keyboard-panel summary');
+  await summary.press('Enter');
+  await expect(summary).toBeFocused();
+  await expect(page.locator('#bus-controls button').first()).toBeInViewport({ ratio: 1 });
+  expect((await read()).active).toEqual(initial);
+});
+
 test('settings remain usable when the native Popover API is unavailable', async ({ page }) => {
   await page.addInitScript(() => { Reflect.deleteProperty(HTMLElement.prototype, 'popover'); });
   await page.goto('./'); await expect(page.locator('#scene canvas')).toBeVisible();

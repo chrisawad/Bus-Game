@@ -2,16 +2,18 @@ import { STOP_COUNT } from '../engine/model';
 import { fitYard } from '../yard';
 import { el, icon } from './dom';
 
-export function playArea() {
+export function playArea(includeGuide = true) {
   const board = el('#scene').getBoundingClientRect();
   const overlaps = (box: DOMRect) => box.right > board.left && box.left < board.right && box.width > 0;
   const boxes = (selectors: string) => Array.from(document.querySelectorAll(selectors), node => node.getBoundingClientRect()).filter(overlaps);
-  const top = Math.max(0, ...boxes('.brand, .level-header, .header-actions').map(box => box.bottom - board.top)) + 4;
+  const header = '.brand, .level-header, .header-actions' + (includeGuide ? ', #waiting' : '');
+  const top = Math.max(0, ...boxes(header).map(box => box.bottom - board.top)) + 4;
   const bottom = Math.max(0, ...boxes('.control-bar, .app-actions, .bottom-actions .stop-readout').map(box => board.bottom - box.top)) + 4;
   return { width: Math.max(1, board.width - 8), height: Math.max(1, board.height - top - bottom), centerOffset: (top - bottom) / 2 };
 }
 export function currentYard() {
-  const { width, height } = playArea();
+  // The optional guide affects the camera, never the shape of a new puzzle.
+  const { width, height } = playArea(false);
   return fitYard(width, height);
 }
 
@@ -35,6 +37,9 @@ export function mountGame() {
         <span class="stat-divider"></span>
         <div><span class="stat-label">BOARDED</span><strong><span id="boarded">0</span><span class="stat-total" id="total"></span></strong></div>
         <span class="stat-divider stop-divider"></span>${stopReadout}
+      </div>
+      <div id="waiting" class="waiting-board" role="group" aria-label="Waiting in the middle. Choose a shape to highlight matching buses.">
+        <span class="waiting-label">${icon('people')}<span>Waiting</span></span>
       </div>
     </div>
     <div class="header-actions flex items-center">
@@ -77,6 +82,7 @@ export function mountGame() {
       <button class="setting-row" id="sound" type="button" aria-label="Sound" aria-pressed="false" autofocus><span class="setting-icon">${icon('mute')}</span><span>Sound</span><span class="setting-value" id="sound-value">Off</span></button>
       <button class="setting-row" id="speed" type="button" aria-label="Double speed" aria-pressed="false"><span class="setting-icon">${icon('speed')}</span><span>Double speed</span><span class="setting-value" id="speed-value">1×</span></button>
       <button class="setting-row" id="win-voice" type="button" aria-label="You win voice" aria-pressed="false"><span class="setting-icon">${icon('sound')}</span><span>“You win!” voice</span><span class="setting-value" id="voice-value">Off</span></button>
+      <button class="setting-row" id="match-guide" type="button" aria-pressed="true" aria-controls="waiting"><span class="setting-icon">${icon('people')}</span><span>Match guide</span><span class="setting-value" id="match-value" aria-hidden="true">On</span></button>
       <button class="setting-row" id="choose-level" type="button" aria-haspopup="dialog"><span class="setting-icon">${icon('bus')}</span><span>Change level</span>${icon('arrow')}</button>
       <button class="setting-row" id="help" type="button"><span class="setting-icon">${icon('help')}</span><span>How to play</span>${icon('arrow')}</button>
       <button class="setting-row" id="update" type="button" hidden><span class="setting-icon">${icon('reset')}</span><span>Update available</span>${icon('arrow')}</button>

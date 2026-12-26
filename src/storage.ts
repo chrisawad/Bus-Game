@@ -4,7 +4,7 @@ export const SAVE_KEY = 'bus-jam-v1';
 export const LEGACY_SAVE_KEY = 'bus-bloom-v1';
 export type Save = {
   version: 7; active: GameState; completed: number[]; best: Record<string, number>;
-  sound: boolean; fast: boolean; winVoice?: boolean; undo?: UndoCheckpoint;
+  sound: boolean; fast: boolean; winVoice?: boolean; matchGuide?: boolean; undo?: UndoCheckpoint;
 };
 export function readSave(yard: YardSize = DEFAULT_YARD): (Save & { migrated?: boolean }) | null {
   return decodeSave(readSaveText(), yard);
@@ -31,6 +31,7 @@ export function decodeSave(raw: string | null, yard: YardSize = DEFAULT_YARD): (
     if (!validState(s.active)) return null;
     if (s.undo !== undefined && !validCheckpoint(s.undo, s.active)) delete s.undo;
     if (typeof s.winVoice !== 'boolean') delete s.winVoice;
+    if (typeof s.matchGuide !== 'boolean') delete s.matchGuide;
     delete s.migrated;
     return s;
   } catch { return null; }
@@ -40,7 +41,7 @@ export function writeSave(save: Save): boolean {
   catch { return false; }
 }
 
-type Preferences = Pick<Save, 'fast' | 'sound' | 'winVoice'>;
+type Preferences = Pick<Save, 'fast' | 'sound' | 'winVoice' | 'matchGuide'>;
 
 function mergeProgress(remote: Save, local: Save, previous: Preferences, conflict: boolean): Save {
   const best = { ...remote.best };
@@ -53,6 +54,7 @@ function mergeProgress(remote: Save, local: Save, previous: Preferences, conflic
     sound: local.sound === previous.sound ? remote.sound : local.sound,
     fast: local.fast === previous.fast ? remote.fast : local.fast,
     winVoice: Boolean(local.winVoice) === Boolean(previous.winVoice) ? remote.winVoice : local.winVoice,
+    matchGuide: (local.matchGuide ?? true) === (previous.matchGuide ?? true) ? remote.matchGuide : local.matchGuide,
   };
 }
 
@@ -102,7 +104,7 @@ export class SaveManager {
         localStorage.setItem(SAVE_KEY, raw);
       }
       this.revision = raw;
-      this.previous = { sound: save.sound, fast: save.fast, winVoice: save.winVoice };
+      this.previous = { sound: save.sound, fast: save.fast, winVoice: save.winVoice, matchGuide: save.matchGuide };
       if (this.merged) this.merged = next;
       return !this.conflict;
     } catch { return false; }

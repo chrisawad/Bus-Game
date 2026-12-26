@@ -28,6 +28,10 @@ export function setupSettings(trigger: HTMLButtonElement, panel: HTMLElement, cl
       if (event.key === 'Escape' && open) { event.preventDefault(); close(); }
     });
   }
+  const busList = panel.querySelector<HTMLDetailsElement>('#keyboard-panel');
+  busList?.addEventListener('toggle', () => {
+    if (busList.open) busList.scrollIntoView({ block: 'nearest' });
+  });
   closeButton.addEventListener('click', close);
   return { close, isOpen: () => open };
 }

@@ -1,6 +1,8 @@
-import { PALETTE, collisionFor, type Bus, type Game } from '../game';
+import { PALETTE, collisionFor, type Bus, type BusColor, type Game } from '../game';
+import type { RouteSession } from '../engine/route-session';
 import type { DepotScene } from '../scene';
 import type { Save } from '../storage';
+import { createWaitingBoard } from './waiting';
 import { el, icon } from './dom';
 
 const names = ['The morning shuffle', 'A colorful commute', 'Room for everyone', 'The scenic route', 'Rush-hour daydream', 'All aboard, again'];
@@ -14,7 +16,11 @@ export function say(text: string, warning = false, duration = 4000) {
     el('#status').textContent = ''; el('#status-strip').hidden = true;
   }, duration);
 }
-export function updatePreferences(progress: Pick<Save, 'sound' | 'winVoice' | 'fast'>) {
+export function updatePreferences(progress: Pick<Save, 'sound' | 'winVoice' | 'fast' | 'matchGuide'>) {
+  const guide = progress.matchGuide ?? true;
+  el('#match-guide').setAttribute('aria-pressed', String(guide));
+  el('#match-value').textContent = guide ? 'On' : 'Off';
+  el('#waiting').hidden = !guide;
   el('#sound .setting-icon').innerHTML = icon(progress.sound ? 'sound' : 'mute');
   el('#sound-value').textContent = progress.sound ? 'On' : 'Off';
   el('#sound').setAttribute('aria-pressed', String(progress.sound));
@@ -26,13 +32,33 @@ export function updatePreferences(progress: Pick<Save, 'sound' | 'winVoice' | 'f
 
 type View = Pick<DepotScene, 'screenDirection' | 'busScreenPosition'>;
 
-function syncBusView(button: HTMLButtonElement, bus: Bus, scene: View) {
+function createBusControl({ id, color }: Bus, selectBus: (id: string) => void) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.busId = id;
+  button.dataset.color = color;
+  button.style.setProperty('--bus-color', PALETTE[color].hex);
+  button.addEventListener('click', () => selectBus(id));
+  const title = document.createElement('strong');
+  const direction = document.createElement('span');
+  title.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#route-${color}"/></svg>${PALETTE[color].name}`;
+  title.append(direction);
+  const seats = document.createElement('span');
+  const waiting = document.createElement('span');
+  waiting.id = id + '-waiting';
+  waiting.className = 'bus-waiting';
+  button.setAttribute('aria-describedby', waiting.id);
+  button.append(title, seats, waiting);
+  return { button, direction, seats, waiting };
+}
+
+function syncBusView(control: ReturnType<typeof createBusControl>, bus: Bus, scene: View) {
+  const { button, seats } = control;
   const direction = scene.screenDirection(bus.direction);
   const arrow = { N: '↑', NE: '↗', E: '→', SE: '↘', S: '↓', SW: '↙', W: '←', NW: '↖' }[direction];
   const heading = { N: 'north', NE: 'northeast', E: 'east', SE: 'southeast', S: 'south', SW: 'southwest', W: 'west', NW: 'northwest' }[direction];
-  const label = PALETTE[bus.color].symbol + ' ' + PALETTE[bus.color].name + ' ' + arrow + ' · ' +
-    (bus.status === 'yard' ? bus.capacity + ' seats' : bus.filled + '/' + bus.capacity);
-  if (button.textContent !== label) button.textContent = label;
+  setText(control.direction, arrow);
+  setText(seats, bus.status === 'yard' ? bus.capacity + ' seats' : bus.filled + '/' + bus.capacity);
   button.setAttribute('aria-label', PALETTE[bus.color].name + ' bus ' + (Number(bus.id.slice(4)) + 1) + ', facing ' +
     heading + ', ' + bus.capacity + ' seats, ' +
     (bus.status === 'yard' ? (button.dataset.clear === 'true' ? 'clear exit' : 'blocked exit') : bus.status));
@@ -44,9 +70,10 @@ function setText(node: HTMLElement, text: string) {
   if (node.textContent !== text) node.textContent = text;
 }
 
-export function createHud(selectBus: (id: string) => void) {
+export function createHud(selectBus: (id: string) => void, onMatch: (color: BusColor | null) => void) {
   const root = el('#bus-controls');
-  const controls = new Map<string, HTMLButtonElement>();
+  const waiting = createWaitingBoard(onMatch);
+  const controls = new Map<string, ReturnType<typeof createBusControl>>();
   const board = el('#scene');
   const badge = el('#level-badge'), number = el('#current-level'), name = el('#level-name');
   const readouts = document.querySelectorAll<HTMLElement>('.stop-readout .count');
@@ -62,14 +89,15 @@ export function createHud(selectBus: (id: string) => void) {
 
   function updateView(game: Game, scene: View) {
     for (const bus of game.state.buses) {
-      const button = controls.get(bus.id);
-      if (button && !button.hidden) syncBusView(button, bus, scene);
+      const control = controls.get(bus.id);
+      if (control && !control.button.hidden) syncBusView(control, bus, scene);
     }
   }
 
-  function update(game: Game, scene: View, boarding: boolean, yardChanged: boolean) {
+  function update(session: RouteSession, scene: View, yardChanged: boolean) {
+    const { game } = session;
     const s = game.state;
-    board.dataset.boarding = String(boarding);
+    board.dataset.boarding = String(session.boarding);
     board.dataset.inTransit = String(s.buses.filter(bus => bus.status === 'arriving' || bus.status === 'leaving').length);
     undo.disabled = !game.history.length;
     const level = String(s.level).padStart(2, '0');
@@ -89,22 +117,23 @@ export function createHud(selectBus: (id: string) => void) {
       Array.from(meter.children).forEach((segment, i) => segment.classList.toggle('taken', i >= count));
     }
 
-    const waiting = new Set(s.queue.map(person => person.color));
+    const counts = waiting.update(session.waitingPassengers);
+    // A docked bus can still have a match in the incoming refill. Keep its
+    // pending boarding state separate from the count visible to the player.
+    const matchable = session.boarding ? new Set(s.queue.map(person => person.color)) : counts;
     const added = document.createDocumentFragment();
     for (const bus of s.buses) {
-      let button = controls.get(bus.id);
-      if (!button) {
-        const id = bus.id;
-        button = document.createElement('button');
-        button.type = 'button';
-        button.dataset.busId = id;
-        button.dataset.color = bus.color;
-        button.style.setProperty('--bus-color', PALETTE[bus.color].hex);
-        button.addEventListener('click', () => selectBus(id));
-        controls.set(id, button);
-        added.append(button);
+      let control = controls.get(bus.id);
+      if (!control) {
+        control = createBusControl(bus, selectBus);
+        controls.set(bus.id, control);
+        added.append(control.button);
       }
-      const matches = String(waiting.has(bus.color));
+      const { button } = control;
+      const count = counts.get(bus.color) ?? 0;
+      setText(control.waiting, count + ' waiting');
+      control.waiting.classList.toggle('has-passengers', count > 0);
+      const matches = String(matchable.has(bus.color));
       if (button.dataset.matches !== matches) button.dataset.matches = matches;
       const clear = bus.status !== 'yard' ? 'false' : yardChanged || button.dataset.clear === undefined
         ? String(!collisionFor(bus, s.buses)) : button.dataset.clear;
@@ -115,14 +144,22 @@ export function createHud(selectBus: (id: string) => void) {
       button.dataset.status = bus.status;
       button.disabled = bus.status !== 'yard';
       button.hidden = bus.status === 'gone';
-      syncBusView(button, bus, scene);
+      syncBusView(control, bus, scene);
     }
     if (added.childNodes.length) root.append(added);
   }
 
-  function highlight(id: string) {
+  let hintMessage = '';
+  function clearHint() {
     root.querySelector('.hinted')?.classList.remove('hinted');
-    controls.get(id)?.classList.add('hinted');
+    if (el('#status').textContent === hintMessage) el('#status-strip').hidden = true;
+    hintMessage = '';
   }
-  return { reset, update, updateView, highlight };
+
+  function highlight(id: string, message: string) {
+    controls.get(id)?.button.classList.add('hinted');
+    hintMessage = message;
+    say(message);
+  }
+  return { reset, update, updateView, highlight, clearHint, clearMatch: waiting.clear };
 }

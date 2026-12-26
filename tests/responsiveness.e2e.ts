@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { Game, collisionFor, validState, type Bus } from '../src/game';
+import { Game, PALETTE, collisionFor, validState, type Bus, type GameState } from '../src/game';
 import type { DepotScene } from '../src/scene';
+import { routeSymbol } from '../src/route-symbols';
 const key = 'bus-jam-v1';
 
 test.beforeEach(async ({ page }) => {
@@ -119,6 +120,87 @@ test('reuses bus resources on repeated undo and leaves a settled board idle', as
   console.log(info.project.name + ' undo UI commits at 4x CPU (ms): ' + durations.map(value => value.toFixed(1)).join(', '));
   expect(Math.max(...durations)).toBeLessThan(250);
   await expect(page.locator('#undo')).toBeDisabled();
+});
+
+test('the match guide highlights a route without dispatching, then follows boarding and undo', async ({ page }) => {
+  await open(page);
+  const initial: GameState = await read(page);
+  const target = page.locator('[data-status="yard"][data-clear="true"][data-matches="true"]').last();
+  const id = (await target.getAttribute('data-bus-id'))!;
+  const { color } = initial.buses.find(bus => bus.id === id)!;
+  const toggle = page.locator(`#waiting [data-route="${color}"]`);
+  const counts = () => page.locator('#waiting button').evaluateAll(buttons =>
+    Object.fromEntries(buttons.map(button => [button.getAttribute('data-route'), Number(button.textContent)])));
+  const expected = (state: GameState) => Object.fromEntries(Object.keys(PALETTE).map(key =>
+    [key, state.queue.filter(person => person.color === key).length]));
+  const marked = () => page.evaluate(() => {
+    const visuals: DepotScene['buses'] = Reflect.get(window, '__visuals');
+    return [...visuals].filter(([, visual]) => visual.halo.visible).map(([id]) => id).sort();
+  });
+  expect(await counts()).toEqual(expected(initial));
+  await expect(toggle).toHaveAccessibleName(new RegExp(PALETTE[color].name + ' .+, ' + expected(initial)[color] + ' waiting'));
+  await expect(target).toHaveAccessibleDescription(expected(initial)[color] + ' waiting');
+  await toggle.press('Space');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(marked).toEqual(initial.buses.filter(bus => bus.color === color).map(bus => bus.id).sort());
+  expect(await read(page)).toEqual(initial);
+  await expect.poll(() => page.evaluate(async () => {
+    const draws = Reflect.get(window, '__drawCount'), start = draws();
+    await new Promise(resolve => setTimeout(resolve, 150));
+    return draws() - start;
+  })).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect.poll(marked).toEqual([]);
+  await toggle.click();
+  const point = await position(page, id);
+  await page.mouse.click(point.x, point.y);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => (await read(page)).boarded).toBeGreaterThan(0);
+  await expect(page.locator('[data-status="docked"][data-matches="true"]')).toHaveCount(0);
+  await expect(page.locator('#scene')).toHaveAttribute('data-boarding', 'false');
+  expect(await counts()).toEqual(expected(await read(page)));
+  await page.locator('#undo').click();
+  await expect(page.locator('#undo')).toBeDisabled();
+  expect(await counts()).toEqual(expected(initial));
+});
+
+test('switches between a hint and a match, and reveals the blocker after a bump', async ({ page }, info) => {
+  const compact = info.project.name === 'mobile';
+  if (compact) await page.setViewportSize({ width: 568, height: 320 });
+  await open(page);
+  const initial: GameState = await read(page);
+  const match = page.locator('#waiting button:enabled').first();
+  const hinted = page.locator('#bus-controls .hinted');
+  const status = page.locator('#status');
+  await match.click();
+  await page.locator('#hint').click();
+  await expect(match).toHaveAttribute('aria-pressed', 'false');
+  const suggested = await hinted.getAttribute('data-bus-id');
+  const hint = initial.buses.find(bus => bus.id === suggested)!;
+  await expect(status).toContainText(routeSymbol(hint.color).name);
+  if (compact) {
+    // A second line covers the lower row of buses on short screens.
+    const lines = await status.evaluate(node => Math.round(node.clientHeight / parseFloat(getComputedStyle(node).lineHeight)));
+    expect(lines).toBe(1);
+  }
+  const markedBuses = () => page.evaluate(() => {
+    const visuals: DepotScene['buses'] = Reflect.get(window, '__visuals');
+    return [...visuals].filter(([, { group }]) =>
+      group.children.some(child => child.type === 'Sprite' && child.visible)).map(([id]) => id);
+  });
+  await expect.poll(markedBuses).toEqual([suggested]);
+  await match.click();
+  await expect(hinted).toHaveCount(0);
+  await expect(status).toBeHidden();
+
+  const bus = initial.buses.find(bus => collisionFor(bus, initial.buses))!;
+  const { blocker } = collisionFor(bus, initial.buses)!;
+  const point = await position(page, bus.id);
+  await page.mouse.click(point.x, point.y);
+  await expect(match).toHaveAttribute('aria-pressed', 'false');
+  await expect(status).toContainText(routeSymbol(blocker.color).name);
+  await expect.poll(markedBuses).toHaveLength(initial.buses.length);
+  expect((await read(page)).moves).toBe(0);
 });
 
 test('shows press feedback, tolerates finger jitter, and ignores drags or cancelled touches', async ({ page }, info) => {

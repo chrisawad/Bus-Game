@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { InstancedMesh, MeshStandardMaterial, Scene } from 'three';
+import { InstancedMesh, MeshBasicMaterial, MeshStandardMaterial, Scene, Texture } from 'three';
 import { DEFAULT_YARD, Game } from '../src/game';
 import { createDepotLayout, yardForLevel } from '../src/yard';
 import { AnimationController } from '../src/rendering/AnimationController';
@@ -23,6 +23,38 @@ it('keeps settled passenger matrices unchanged during an unrelated bus trip', ()
   passengers.update(.1);
   expect(versions()).toEqual(before);
   expect(passengers.moving).toBe(false);
+});
+
+it('highlights only the matching middle passengers and restores the original batches at rest', () => {
+  const game = new Game(1, undefined, yardForLevel(1, DEFAULT_YARD), 4);
+  const scene = new Scene();
+  const passengers = new PassengerRenderer(scene, color => new MeshStandardMaterial({ color }));
+  passengers.sync(game.state, createDepotLayout(game.state.yard), true);
+  passengers.update(0);
+  const batches = scene.children.filter((mesh): mesh is InstancedMesh => mesh instanceof InstancedMesh);
+  const marks = batches.find(batch => batch.material instanceof MeshBasicMaterial)!;
+  const sizes = () => batches.filter(batch => batch !== marks).map(batch => batch.count);
+  const before = sizes();
+  expect(marks.visible).toBe(false);
+  const { queue } = game.state;
+  for (const color of new Set(queue.map(person => person.color))) {
+    const texture = new Texture();
+    passengers.showMatches(color, texture);
+    passengers.update(0);
+    const matching = queue.filter(person => person.color === color).length;
+    expect(marks.visible).toBe(true);
+    expect(marks.count).toBe(matching);
+    expect((marks.material as MeshBasicMaterial).map).toBe(texture);
+    expect(sizes().filter(Boolean).sort((a, b) => a - b)).toEqual([matching, passengers.people.size - matching]);
+    const versions = batches.map(mesh => mesh.instanceMatrix.version);
+    passengers.update(.1);
+    expect(batches.map(mesh => mesh.instanceMatrix.version)).toEqual(versions);
+  }
+  passengers.showMatches(null, null);
+  passengers.update(0);
+  expect(marks.count).toBe(0);
+  expect(marks.visible).toBe(false);
+  expect(sizes()).toEqual(before);
 });
 
 describe('scene animation clock', () => {

@@ -3,6 +3,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { Game, PALETTE, collisionFor, type Bus } from './game';
 import { RouteSession, type RouteEvent } from './engine/route-session';
 import { DepotScene } from './scene';
+import { routeSymbol } from './route-symbols';
 import { SaveManager, type Save } from './storage';
 import { createWinCelebration } from './celebration';
 import { createGameAudio } from './services/audio';
@@ -17,7 +18,7 @@ import { renderDialog, syncInstallDialog, type DialogKind } from './ui/dialogs';
 
 const newCrowdSeed = () => Math.floor(Math.random() * 0x100000000);
 let game: Game;
-const progress: Omit<Save, 'active' | 'undo'> = { version: 7, completed: [], best: {}, sound: false, fast: false };
+const progress: Omit<Save, 'active' | 'undo'> = { version: 7, completed: [], best: {}, sound: false, fast: false, matchGuide: true };
 let scene: DepotScene;
 let ready = false, transitioning = true;
 let graphicsFailed = false;
@@ -30,7 +31,7 @@ const audio = createGameAudio(progress);
 const { tone } = audio;
 
 mountGame();
-const hud = createHud(selectBus);
+const hud = createHud(selectBus, color => scene.showMatches(color));
 const settings = setupSettings(el<HTMLButtonElement>('#settings'), el('#settings-panel'), el<HTMLButtonElement>('#settings-close'), () => queueMicrotask(showPendingNotice));
 const confettiCanvas = el<HTMLCanvasElement>('#win-confetti');
 const celebration = createWinCelebration(confettiCanvas);
@@ -103,7 +104,7 @@ function sync(reason: RouteEvent['type'] | 'reset') {
   const s = game.state;
   scene.state = s;
   scene.dirty = true;
-  hud.update(game, scene, session.boarding, reason === 'reset' || reason === 'dispatched');
+  hud.update(session, scene, reason === 'reset' || reason === 'dispatched');
   if (s.phase === 'won') {
     if (!progress.completed.includes(s.level)) progress.completed.push(s.level);
     progress.best[s.level] = Math.min(progress.best[s.level] ?? Infinity, s.moves);
@@ -123,6 +124,7 @@ function sync(reason: RouteEvent['type'] | 'reset') {
 function handleRouteEvent(event: RouteEvent) {
   switch (event.type) {
     case 'dispatched':
+      hud.clearMatch();
       tone('tap');
       el('#status-strip').hidden = true;
       scene.drive(event.bus, event.arrive, event.points);
@@ -145,6 +147,11 @@ function handleRouteEvent(event: RouteEvent) {
   sync(event.type);
 }
 
+function describeBus(bus: Bus) {
+  const name = PALETTE[bus.color].name.toLowerCase() + ' bus';
+  return progress.matchGuide ? name + ' with the ' + routeSymbol(bus.color).name : name;
+}
+
 function selectBus(id: string) {
   audio.enable();
   if (!ready || transitioning || modal || game.state.phase !== 'playing') return;
@@ -159,7 +166,9 @@ function selectBus(id: string) {
   if (result.type === 'full') { tone('full'); say('All five stops are full. Wait for a bus to leave or use Undo.', true); return; }
   if (result.type === 'busy') { say('That bus is already on its way. Choose a bus in the jam.'); return; }
   if (result.type === 'bump') {
-    tone('bump'); say('A little bump! Clear the ' + PALETTE[result.collision.blocker.color].name.toLowerCase() + ' bus ahead first.', true);
+    hud.clearMatch();
+    tone('bump');
+    say('A bump! Move the ' + describeBus(result.collision.blocker) + ' first.', true);
     scene.bump(result.bus, result.collision.distance, () => {
       try { navigator.vibrate?.(45); } catch { /* Haptics are optional on this device. */ }
     }, () => frames.wake());
@@ -169,6 +178,7 @@ function selectBus(id: string) {
 }
 
 function startSession(next: Game) {
+  hud.clearMatch();
   game = next;
   session = new RouteSession(game, handleRouteEvent);
   sync('reset');
@@ -266,19 +276,28 @@ el('#share').addEventListener('click', async () => {
 for (const id of ['#level-badge', '#choose-level']) el(id).addEventListener('click', () => showDialog('level'));
 el('#undo').addEventListener('click', doUndo);
 el('#hint').addEventListener('click', () => {
+  hud.clearMatch();
+  scene.clearHint();
   const bus = game.hint();
   if (bus) {
     scene.hint(bus.id);
     frames.wake();
-    hud.highlight(bus.id);
-    say('Look for the glowing ' + PALETTE[bus.color].name.toLowerCase() + ' bus. Its road is clear.');
+    hud.highlight(bus.id, 'Try the glowing ' + describeBus(bus) + '.');
   } else say('Let the stops empty, or undo a dispatch to make room.', true);
 });
 el('#sound').addEventListener('click', () => { audio.enable(); progress.sound = !progress.sound; tone('tap'); updatePreferences(progress); persist(); });
 el('#win-voice').addEventListener('click', () => { progress.winVoice = !progress.winVoice; updatePreferences(progress); persist(); });
+el('#match-guide').addEventListener('click', () => {
+  progress.matchGuide = !progress.matchGuide;
+  hud.clearMatch();
+  scene.showMatches(null, progress.matchGuide);
+  updatePreferences(progress);
+  persist();
+});
 el('#speed').addEventListener('click', () => { progress.fast = !progress.fast; updatePreferences(progress); persist(); });
 window.addEventListener('keydown', event => {
   if (!ready || transitioning || modal || settings.isOpen() || event.ctrlKey || event.metaKey || event.altKey || /INPUT|TEXTAREA|SELECT/.test((event.target as HTMLElement)?.tagName)) return;
+  if (event.key === 'Escape') { hud.clearMatch(); scene.clearHint(); }
   const key = event.key.toLowerCase();
   if (key === 'z') { event.preventDefault(); doUndo(); } if (key === 'h') el<HTMLButtonElement>('#hint').click(); if (key === 'r') showDialog('retry');
 });
@@ -321,14 +340,19 @@ async function boot() {
   try {
     await afterPaint();
     const { saved, state } = await prepareLevel({ type: 'load', raw: saves.readSaveText(), yard: currentYard(), crowdSeed: newCrowdSeed() });
-    if (saved) Object.assign(progress, { completed: saved.completed, best: saved.best, sound: saved.sound, fast: saved.fast, winVoice: saved.winVoice === true });
+    if (saved) Object.assign(progress, {
+      completed: saved.completed, best: saved.best, sound: saved.sound, fast: saved.fast,
+      winVoice: saved.winVoice === true, matchGuide: saved.matchGuide ?? true,
+    });
     game = new Game(state.level, state);
     game.restoreUndo(saved?.undo);
     updatePreferences(progress);
     scene = new DepotScene(el('#scene'), game.state, selectBus, playArea);
-    for (const selector of ['.site-header', '.level-header', '.control-bar', '.app-actions']) scene.resizeObserver.observe(el(selector));
+    scene.showMatches(null, progress.matchGuide ?? true);
+    for (const selector of ['.site-header', '.level-header', '#waiting', '.control-bar', '.app-actions']) scene.resizeObserver.observe(el(selector));
     await scene.reset(game.state);
     scene.onWake = frames.wake;
+    scene.onHintEnd = hud.clearHint;
     scene.onViewSettled = () => {
       if (!transitioning) hud.updateView(game, scene);
     };

@@ -38,15 +38,19 @@ it('drives a whole route through animation acknowledgements without polling an i
     expect(events.shift()?.type).toBe('arrived');
     expect(events).toHaveLength(0);
     while (session.needsFrame) {
+      const waiting = session.waitingPassengers;
       session.advance(1);
       const board = events.shift();
       if (!board) break;
       if (board.type !== 'boarding') throw new Error('Expected boarding');
       expect(session.boarding).toBe(true);
+      const boarding = new Set(board.wave.boardings.map(({ person }) => person.id));
+      expect(session.waitingPassengers).toEqual(waiting.filter(person => !boarding.has(person.id)));
       session.advance(5);
       expect(events).toHaveLength(0);
       board.finish();
       board.finish();
+      expect(session.waitingPassengers).toEqual(game.state.queue);
       const refill = events.shift();
       if (refill?.type !== 'refilled') throw new Error('Missing refill');
       for (const trip of refill.departures) {

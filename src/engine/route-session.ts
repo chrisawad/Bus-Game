@@ -23,6 +23,15 @@ export class RouteSession {
 
   private get playing() { return this.game.state.phase === 'playing'; }
   get boarding() { return !!this.wave; }
+
+  // The model saves a complete wave atomically. The refill is appended to
+  // the queue, but only enters the visible middle after the boarding trip.
+  get waitingPassengers() {
+    const { queue } = this.game.state;
+    const incoming = this.wave?.refilled.length ?? 0;
+    return incoming ? queue.slice(0, -incoming) : queue;
+  }
+
   get needsFrame() { return this.untilBoarding !== null; }
 
   dispatch(id: string, plan?: ArrivalPlan) {

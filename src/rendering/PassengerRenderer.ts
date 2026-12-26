@@ -4,13 +4,13 @@ import { BUS_SCALE, VISIBLE_PER_LINE, QUEUE_SIZE, PALETTE, type BusColor, type G
 import { DOCK_X, type DepotLayout } from '../traffic';
 import type { AnimationController, AnimationTrack } from './AnimationController';
 
-const PERSON_SCALE = 1.75;
+const PERSON_SCALE = 1.75, HEAD_HEIGHT = .43;
 const WAVE_DISPLAY_TIME = 1.05;
 const v = (x: number, z: number, y = 0) => new THREE.Vector3(x, y, z);
 const ease = (t: number) => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 
 const personGeometry = mergeGeometries([
-  new THREE.SphereGeometry(.105, 10, 8).translate(0, .43, 0),
+  new THREE.SphereGeometry(.105, 10, 8).translate(0, HEAD_HEIGHT, 0),
   new THREE.CapsuleGeometry(.079, .12, 3, 8).translate(0, .245, 0),
   new THREE.CapsuleGeometry(.033, .105, 2, 6).translate(-.05, .095, 0),
   new THREE.CapsuleGeometry(.033, .105, 2, 6).translate(.05, .095, 0),
@@ -20,22 +20,45 @@ const personGeometry = mergeGeometries([
 
 type PersonVisual = { mesh: THREE.Object3D; color: BusColor; target: THREE.Vector3; boarding: boolean; queueSlot?: number };
 
-/** Each passenger owns a transform. Only the color batches are in the scene. */
+/** Each passenger owns a transform. The scene renders shared batches. */
 export class PassengerRenderer {
   readonly people = new Map<number, PersonVisual>();
-  private readonly batches = new Map<BusColor, THREE.InstancedMesh>();
+  private readonly batches = new Map<BusColor | null, THREE.InstancedMesh>();
+  private match: BusColor | null = null;
+  // Upright copies of the roof symbol make the selected group readable
+  // without color. At most one extra draw call, regardless of queue size.
+  private readonly marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(.24, .24),
+    new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false }), QUEUE_SIZE);
+  private readonly markPose = new THREE.Object3D();
   private queue?: Person[];
   private dirty = false;
   moving = false;
 
   constructor(scene: THREE.Scene, material: (color: string) => THREE.Material) {
-    for (const color of Object.keys(PALETTE) as BusColor[]) {
-      const batch = new THREE.InstancedMesh(personGeometry, material(PALETTE[color].hex), QUEUE_SIZE + VISIBLE_PER_LINE * 2);
+    // A single neutral batch covers the feeders and other colors while
+    // inspecting the middle. No per-person draw calls or material changes.
+    const colors = Object.keys(PALETTE) as BusColor[];
+    for (const color of [...colors, null]) {
+      const paint = color === null ? '#b4c2bc' : PALETTE[color].hex;
+      const batch = new THREE.InstancedMesh(personGeometry, material(paint), QUEUE_SIZE + VISIBLE_PER_LINE * 2);
       batch.count = 0; batch.castShadow = true; batch.frustumCulled = false;
       batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.batches.set(color, batch);
       scene.add(batch);
     }
+    this.marks.count = 0;
+    this.marks.visible = false;
+    this.marks.frustumCulled = false;
+    this.marks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(this.marks);
+  }
+
+  showMatches(color: BusColor | null, texture: THREE.Texture | null) {
+    if (this.match === color) return;
+    this.match = color;
+    this.marks.visible = color !== null;
+    this.marks.material.map = texture;
+    this.dirty = true;
   }
 
   private queuePosition(layout: DepotLayout, index: number) {
@@ -123,8 +146,14 @@ export class PassengerRenderer {
     animations.playGroup(tracks, done, WAVE_DISPLAY_TIME);
   }
 
-  update(dt: number) {
+  update(dt: number, cameraRotation?: THREE.Quaternion) {
+    const { marks, markPose } = this;
+    if (this.match && cameraRotation && !markPose.quaternion.equals(cameraRotation)) {
+      markPose.quaternion.copy(cameraRotation);
+      this.dirty = true;
+    }
     if (!this.moving && !this.dirty) return;
+    marks.count = 0;
     this.moving = false;
     this.dirty = false;
     const step = 1 - Math.exp(-dt * 9);
@@ -136,10 +165,18 @@ export class PassengerRenderer {
         if (position.distanceToSquared(visual.target) <= .003 ** 2) position.copy(visual.target);
         else this.moving = true;
       }
-      const batch = this.batches.get(visual.color)!;
+      const muted = this.match !== null && (visual.color !== this.match || visual.queueSlot === undefined || visual.boarding);
+      const batch = this.batches.get(muted ? null : visual.color)!;
       visual.mesh.updateMatrix();
       batch.setMatrixAt(batch.count++, visual.mesh.matrix);
+      if (this.match && !muted) {
+        markPose.position.copy(position);
+        markPose.position.y += HEAD_HEIGHT * PERSON_SCALE;
+        markPose.updateMatrix();
+        marks.setMatrixAt(marks.count++, markPose.matrix);
+      }
     }
+    if (marks.count) marks.instanceMatrix.needsUpdate = true;
     for (const batch of this.batches.values()) {
       if (batch.count > 0) batch.instanceMatrix.needsUpdate = true;
     }

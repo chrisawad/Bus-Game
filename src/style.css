@@ -28,6 +28,107 @@ p,li { text-wrap:pretty; }
 .brand-mark { display:grid;place-items:center;inline-size:2.75rem;block-size:2.75rem;border-radius:.85rem;background:#668d64;color:white;box-shadow:0 3px 0 #496d4b; }
 .brand-mark .icon { inline-size:1.3rem;block-size:1.3rem; }
 .header-actions { justify-self:end;pointer-events:auto; }
+/* Fixed slots keep the passenger controls still as the middle refills. */
+.waiting-board {
+  position: absolute;
+  inset-block-start: calc(100% + .375rem);
+  inset-inline: 0;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: auto repeat(6, minmax(44px, 1fr));
+  gap: .2rem;
+  padding: .25rem;
+  inline-size: min(100%, 29rem);
+  background: #fffef6;
+  border-radius: 1rem;
+  box-shadow: 0 3px 16px #213c6014;
+}
+.waiting-label {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: .1rem;
+  padding-inline: .4rem;
+  color: #415e45;
+  font-size: .68rem;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+.waiting-board button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  border-radius: .72rem;
+  border: 1px solid #acc1ab;
+  background: #f4f7eb;
+  color: #244636;
+  font-size: 1rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.waiting-board button svg {
+  inline-size: 1.32rem;
+  block-size: 1.32rem;
+  fill: var(--route-color);
+  stroke: #233e38;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+.waiting-board button:disabled { opacity: 1; border-color: transparent; background: transparent; color: #627163 }
+.waiting-board button:disabled svg { fill: #dce3d9; stroke: #77877b }
+.waiting-board button[aria-pressed="false"]:enabled:hover { background: #e1ecda }
+.waiting-board button[aria-pressed="true"] { background: #285537; border-color: #183b2b; color: #fff }
+.waiting-board button[aria-pressed="true"] svg { stroke: #fffef6 }
+.waiting-board button:focus-visible { outline-offset: 0 }
+@container game (inline-size < 28rem) {
+  .waiting-board { gap: .125rem }
+  .waiting-board button { gap: .1rem; font-size: .92rem }
+  .waiting-board button svg { inline-size: 1.1rem; block-size: 1.1rem }
+  .waiting-label { padding-inline: .2rem; font-size: .6rem }
+}
+@container game (inline-size < 23rem) {
+  .waiting-label span { display: none }
+  .waiting-board { gap: 2px; padding-inline: 2px }
+  .waiting-label { padding-inline: 0 }
+  .waiting-board button { font-size: .85rem }
+}
+@container game (inline-size >= 62rem) {
+  .site-header .level-stats { flex: none; white-space: nowrap }
+  .waiting-board {
+    inline-size: 27rem;
+    position: static;
+    margin: 0;
+    padding: 0 0 0 .5rem;
+    border-inline-start: 1px solid #dce5d5;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+@media (forced-colors: active) {
+  .waiting-board button[aria-pressed="true"] { outline: 3px solid Highlight; outline-offset: -4px }
+  .waiting-board button svg, .bus-controls button svg { fill: currentColor; stroke: currentColor }
+}
+@container game (min-aspect-ratio: 4/3) and (34rem <= width < 62rem) and (20rem <= height <= 33rem) {
+  .waiting-board {
+    margin-inline: 0;
+    inset-block-start: 3.6rem;
+    inset-inline-end: auto;
+    inline-size: 5.5rem;
+    grid-template-columns: repeat(2, 44px);
+    gap: 0;
+    padding: .25rem 0;
+  }
+  .waiting-label { display: none }
+  .waiting-board button { gap: .1rem; font-size: .82rem; border: 2px solid #fffef6 }
+  .waiting-board button svg { inline-size: 1rem; block-size: 1rem }
+}
+@container game (min-aspect-ratio: 4/3) and (34rem <= width < 62rem) and (22rem <= height <= 33rem) {
+  .waiting-label { display: flex; justify-content: center; grid-column: 1/-1; gap: .2rem; font-size: .6rem }
+  .waiting-label .icon { inline-size: 1rem }
+}
 .bottom-actions { position:absolute;inset-block-end:.75rem;inset-inline:.75rem;z-index:4;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:.5rem;pointer-events:none; }
 /* Keep Share on the bottom row when Install needs a row of its own. */
 .app-actions { display:flex;flex-wrap:wrap-reverse;align-items:stretch;justify-self:start;gap:.35rem; }
@@ -45,7 +146,7 @@ p,li { text-wrap:pretty; }
 .settings-heading { display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-inline:.5rem 0; }
 .settings-heading h2 { margin:0;font-size:1rem;font-weight:750; }
 .settings-options { display:grid;gap:.35rem;margin-block:.25rem; }
-.setting-row { display:grid;grid-template-columns:1.25rem 1fr auto;align-items:center;gap:.65rem;min-block-size:3rem;padding:.5rem .65rem;border:1px solid #e2e8d9;border-radius:.7rem;background:#f7f9ef;color:#466943;text-align:start;font-size:.8rem; }
+.setting-row { display:grid;grid-template-columns:1.25rem 1fr auto;align-items:center;gap:.65rem;min-block-size:2.75rem;padding:.5rem .65rem;border:1px solid #e2e8d9;border-radius:.7rem;background:#f7f9ef;color:#466943;text-align:start;font-size:.8rem; }
 .setting-row:hover { background:#edf3e4; }
 .setting-row[aria-pressed="true"] { border-color:#91ad7c;background:#edf3e4; }
 .setting-row>.icon { inline-size:1rem;block-size:1rem; }
@@ -82,9 +183,23 @@ p,li { text-wrap:pretty; }
 .bus-tag { position:absolute;inset-block-start:0;inset-inline-start:0;padding:.15rem .4rem;background:#ffffff;border-radius:.3rem;border-block-end:3px solid var(--bus-color);color:#3a5c4b;box-shadow:0 2px 4px #26416420;font-size:.65rem;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap; }
 .board-progress { position:absolute;inset-block-end:0;inset-inline:0;block-size:3px;background:#cbdcc2; }
 .board-progress>span { display:block;block-size:100%;background:#81a66b;inline-size:0;transition:width .3s; }
-.status-strip { position:absolute;inset-block-end:5rem;inset-inline-start:50%;transform:translateX(-50%);z-index:3;inline-size:max-content;max-inline-size:calc(100% - 2rem);padding:.3rem .7rem;border-radius:1rem;background:#fffdf1d9;text-align:center;pointer-events:none; }
-.status-strip p { font-size:.7rem;color:#71866a;margin:0;line-height:1.5; }
-.status-strip.warning p { color:#c4732c; }
+.status-strip {
+  position: absolute;
+  inset-block-end: 5rem;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  inline-size: max-content;
+  max-inline-size: calc(100% - 2rem);
+  padding: .35rem .8rem;
+  border-radius: 1rem;
+  background: #fffdf5f7;
+  box-shadow: 0 2px 10px #20362819;
+  text-align: center;
+  pointer-events: none;
+}
+.status-strip p { font-size: .8rem; font-weight: 600; color: #31573e; margin: 0; line-height: 1.4 }
+.status-strip.warning p { color: #8b4217 }
 .control-bar { gap:.6rem;flex-wrap:wrap;padding:.35rem;border-radius:1rem;background:#fffdf4ed;box-shadow:0 3px 18px #213c6020; }
 .control-bar>div { gap:.4rem; }
 .tool-button { display:flex;align-items:center;justify-content:center;gap:.45rem;padding-inline:.8rem;border:1px solid #d6e0ce;border-radius:.7rem;background:#ffffff;color:#68805e;font-size:.75rem;box-shadow:0 2px 0 #d8e3f255; }
@@ -95,13 +210,28 @@ p,li { text-wrap:pretty; }
 .hint-button { display:flex;align-items:center;justify-content:center;gap:.45rem;min-inline-size:5.4rem;padding-inline:.9rem;border:0;border-radius:.7rem;background:#668c5f;color:#fff;font-size:.8rem;font-weight:750;box-shadow:0 3px 0 #4d7048; }
 .hint-button:hover { background:#557d4f; }
 .hint-button .icon { inline-size:1.05rem;block-size:1.05rem; }
-.keyboard-panel { min-inline-size:0; }
+.keyboard-panel { min-inline-size:0; scroll-margin-block-end:.75rem; }
 .keyboard-panel summary { cursor:pointer; }
 .keyboard-panel[open] summary>.icon { transform:rotate(90deg); }
 .keyboard-panel summary::marker { content:''; }
 .keyboard-panel summary::-webkit-details-marker { display:none; }
 .bus-controls { display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.4rem;padding:.5rem;margin-block-start:.35rem;background:#f9faf2f2;border:1px solid #d6e0ce;border-radius:.7rem;max-block-size:min(35dvh,20rem);overflow-y:auto;overscroll-behavior:contain;scroll-padding:.5rem; }
-.bus-controls button { border:1px solid #d4dfca;border-inline-start:4px solid var(--bus-color);border-radius:.45rem;padding:.4rem .55rem;background:white;color:#607b57;font-size:.7rem; }
+.bus-controls button {
+  display: grid;
+  justify-items: center;
+  gap: .1rem;
+  border: 1px solid #d4dfca;
+  border-inline-start: 4px solid var(--bus-color);
+  border-radius: .6rem;
+  padding: .4rem;
+  background: white;
+  color: #415e45;
+  font-size: .75rem;
+}
+.bus-controls strong { display: flex; align-items: center; gap: .25rem; color: #244636; font-size: .85rem }
+.bus-controls svg { fill: var(--bus-color); stroke: #233e38; stroke-width: 1.4; stroke-linejoin: round }
+.bus-controls .bus-waiting { padding-inline: .45rem; border-radius: .4rem; font-variant-numeric: tabular-nums }
+.bus-controls .bus-waiting.has-passengers { background: #e1ecd5; color: #244636; font-weight: 700 }
 .bus-controls .hinted { outline:2px solid #fac934;outline-offset:1px; }
 .play-footer { position:absolute;inset-block-end:5rem;inset-inline-end:.75rem;z-index:4; }
 .play-footer>span { display:flex;align-items:center;gap:.25rem; }
@@ -140,7 +270,9 @@ dialog::backdrop { overflow:hidden;overscroll-behavior:contain; }
 #dialog-content h2 { margin:.65rem 0 .9rem;font-size:1.55rem;font-weight:750;letter-spacing:-.5px;line-height:1.3; }
 #dialog-content p { margin:0 0 1.2rem;font-size:.8rem;color:#7c9070;line-height:1.8; }
 .help-rules { margin:1.25rem 0;padding-inline-start:1.25rem;text-align:start;display:grid;gap:.85rem;color:#7c9070;font-size:.75rem;line-height:1.7; }
-.help-rules strong { color:#4b7146; }
+.help-rules strong { color:#2b5336; }
+#dialog-content:has(.help-rules) :is(p, .help-rules) { color: #405c45; font-size: .875rem; line-height: 1.5 }
+#dialog-content:has(.help-rules) .dialog-primary { background: #3a6947 }
 .install-steps { list-style: decimal; color: #435e49; font-size: .94rem; line-height: 1.5; }
 .install-steps strong { color: #315f3c; }
 #dialog-content #install-manual p, #dialog-content #install-status { color: #435e49; font-size: .94rem; line-height: 1.5; }
@@ -171,6 +303,7 @@ dialog::backdrop { overflow:hidden;overscroll-behavior:contain; }
 @container game (min-aspect-ratio: 4/3) and (min-width: 34rem) and (18rem <= height <= 33rem) {
   .app-actions { max-inline-size:5.5rem; }
   .board-card { inset-inline:6.25rem 6rem; }
+  .status-strip { inset-block-end: .25rem; max-inline-size: calc(100% - 13rem) }
   .control-bar,.control-bar>div { flex-direction:column;gap:.25rem; }
   .control-bar { inline-size:4.15rem; }
   .hint-button { min-inline-size:2.75rem;flex-direction:column;gap:0;padding:.2rem .45rem; }
@@ -209,6 +342,7 @@ dialog::backdrop { overflow:hidden;overscroll-behavior:contain; }
 .bottom-actions > .stop-readout { display: none }
 @container game (inline-size < 24rem) {
   .level-stats .stop-readout,.level-stats .stop-divider { display: none }
+  .status-strip { inset-block-end: 7rem }
   .site-header .level-header { gap: 6px }
   .site-header .level-stats { gap: 5px }
   .bottom-actions>.stop-readout { position: absolute; inset-inline-end: 0; inset-block-end: 56px; display: flex; flex-direction: row; gap: 6px; background: #fffef6; min-height: 34px; border-radius: 11px; padding: 6px 10px; box-shadow: 0 3px 16px #213c6015 }
