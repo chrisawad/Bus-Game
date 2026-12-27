@@ -163,6 +163,18 @@ async function chooseCount(page: Page, color: keyof typeof PALETTE, touch: boole
   else await button.click();
 }
 
+const palette = Object.keys(PALETTE) as (keyof typeof PALETTE)[];
+
+function countSlots(page: Page) {
+  return page.locator('#waiting [data-route]').evaluateAll(faces => Object.fromEntries(faces.map(face => {
+    const { x, y, width, height } = face.parentElement!.getBoundingClientRect();
+    const number = face.querySelector('strong')!.getBoundingClientRect();
+    return [face.getAttribute('data-route')!, {
+      x: number.x + number.width / 2, y: number.y + number.height / 2, target: [x, y, width, height],
+    }];
+  })));
+}
+
 test('holding a bus reveals counts without a color and the first tap drives normally', async ({ page }, info) => {
   const mobile = info.project.name === 'mobile';
   await open(page);
@@ -224,15 +236,17 @@ test('a number widens on activation and stays selected as matching passengers bo
   const selected = guide.locator('[data-selected]');
   const counts = () => guide.locator('[data-route]').evaluateAll(nodes =>
     Object.fromEntries(nodes.map(node => [node.getAttribute('data-route'), Number(node.querySelector('strong')!.textContent)])));
-  const expected = (state: GameState) => Object.fromEntries([...new Set(state.queue.map(person => person.color))].map(key =>
+  const expected = (state: GameState) => Object.fromEntries(palette.map(key =>
     [key, state.queue.filter(person => person.color === key).length]));
   const point = await position(page, id);
   await hold(page, point, mobile);
   expect(await counts()).toEqual(expected(initial));
+  const slots = await countSlots(page);
   await expect(selected).toHaveCount(0);
   await chooseCount(page, color, mobile);
   await expect(selected).toHaveAttribute('data-route', color);
-  await expect(selected).toContainText('waiting');
+  await expect(selected).toHaveText(String(expected(initial)[color]));
+  expect(await countSlots(page)).toEqual(slots);
   expect(await guide.locator('[data-route]').evaluateAll(nodes => {
     const active = nodes.find(node => node.hasAttribute('data-selected'))!;
     return nodes.some(node => node !== active) && nodes.every(node => node === active || active.clientWidth > node.clientWidth);
@@ -267,7 +281,8 @@ test('a number widens on activation and stays selected as matching passengers bo
   expect(after.moves).toBe(initial.moves + 1);
   await expect(guide).toBeVisible();
   await expect(selected).toHaveAttribute('data-route', color);
-  expect(await counts()).toEqual({ [color]: 0, ...expected(after) });
+  expect(await counts()).toEqual(expected(after));
+  expect(await countSlots(page)).toEqual(slots);
   await expect.poll(() => markedBuses(page)).toEqual(after.buses
     .filter(bus => bus.color === color && bus.status === 'yard').map(bus => bus.id).sort());
   const undo = page.locator('#undo');
@@ -280,37 +295,38 @@ test('a number widens on activation and stays selected as matching passengers bo
   await expect(undo).toBeDisabled();
   await page.keyboard.press('m');
   expect(await counts()).toEqual(expected(initial));
+  expect(await countSlots(page)).toEqual(slots);
 });
 
-test('floating counts switch color and the wide count clears only the highlight', async ({ page }, info) => {
+test('floating counts keep fixed positions through color changes and clearing the highlight', async ({ page }, info) => {
   const mobile = info.project.name === 'mobile';
   await open(page);
   const initial: GameState = await read(page);
-  const colors = [...new Set(initial.queue.map(person => person.color))];
-  expect(colors.length).toBeGreaterThan(1);
   await hold(page, { x: 12, y: 130 }, mobile);
+  const slots = await countSlots(page);
+  expect(Object.keys(slots)).toEqual(palette);
   const guide = page.locator('#waiting');
   const pressed = guide.getByRole('button', { pressed: true });
   const tapCount = async (color: keyof typeof PALETTE) => {
     const count = initial.queue.filter(person => person.color === color).length;
     const name = PALETTE[color].name + ', ' + count + ' waiting';
-    const button = guide.getByRole('button', { name, exact: true });
-    if (mobile) await button.tap();
-    else await button.click();
+    // Keep tapping the original coordinates, even if the previous selection widened.
+    await tapAt(page, slots[color], mobile);
+    expect(await countSlots(page)).toEqual(slots);
     return name;
   };
   await expect(pressed).toHaveCount(0);
-  for (const color of colors) {
+  for (const color of palette) {
     const name = await tapCount(color);
     await expect(pressed).toHaveAccessibleName(name);
     await expect(pressed.locator('[data-selected]')).toHaveAttribute('data-route', color);
     await expect.poll(() => markedBuses(page)).toEqual(initial.buses.filter(bus => bus.color === color).map(bus => bus.id).sort());
     expect(await read(page)).toEqual(initial);
   }
-  await tapCount(colors[colors.length - 1]);
+  await tapCount(palette[palette.length - 1]);
   await expect(guide).toBeVisible();
   await expect(pressed).toHaveCount(0);
-  await expect(guide.locator('[data-route]')).toHaveCount(colors.length);
+  await expect(guide.locator('[data-route]')).toHaveCount(palette.length);
   await expect.poll(() => markedBuses(page)).toEqual([]);
   await tapAt(page, { x: 12, y: 130 }, mobile);
   await expect(guide).toBeHidden();
@@ -330,12 +346,16 @@ test('the wider count stays on screen when a landscape route reopens on a narrow
   await page.keyboard.press('ArrowRight');
   // Measure on the same frame as the click, before a later layout can correct the position.
   const bounds = await guide.evaluate(root => {
-    const before = root.getBoundingClientRect().width;
-    root.querySelectorAll('button')[1].click();
-    const { left, right, width } = root.getBoundingClientRect();
-    return { before, left, right, width };
+    const before = root.getBoundingClientRect();
+    const button = root.querySelectorAll('button')[1];
+    const face = button.querySelector('[data-route]')!;
+    const narrow = face.clientWidth;
+    button.click();
+    const { left, right } = root.getBoundingClientRect();
+    return { stable: left === before.left && right === before.right, left, right, wider: face.clientWidth > narrow };
   });
-  expect(bounds.width).toBeGreaterThan(bounds.before);
+  expect(bounds.wider).toBe(true);
+  expect(bounds.stable).toBe(true);
   expect(bounds.left).toBeGreaterThanOrEqual(0);
   expect(bounds.right).toBeLessThanOrEqual(320);
 });
@@ -351,15 +371,19 @@ test('holding empty space shows waiting colors and a tap outside dismisses the g
   const guide = page.locator('#waiting');
   const selected = guide.locator('[data-selected]');
   await expect(selected).toHaveCount(0);
-  await expect(guide.locator('[data-route]')).toHaveCount(new Set(initial.queue.map(p => p.color)).size);
+  await expect(guide.locator('[data-route]')).toHaveCount(palette.length);
+  const slots = await countSlots(page);
   const absent = initial.buses.find(bus => !initial.queue.some(person => person.color === bus.color))!;
-  await expect(guide.locator('[data-route="' + absent.color + '"]')).toHaveCount(0);
+  const zero = guide.locator('[data-route="' + absent.color + '"]');
+  await expect(zero).toHaveText('0');
+  await expect(zero).toHaveAttribute('data-zero', '');
   await tapAt(page, empty, mobile);
   await expect(guide).toBeHidden();
 
   await hold(page, await position(page, absent.id), mobile);
   await expect(selected).toHaveCount(0);
-  await expect(guide.locator('[data-route="' + absent.color + '"]')).toHaveCount(0);
+  await expect(zero).toHaveText('0');
+  expect(await countSlots(page)).toEqual(slots);
   await chooseCount(page, initial.queue[0].color, mobile);
   const settingsPoint = { x: settings.x + settings.width / 2, y: settings.y + settings.height / 2 };
   await tapAt(page, settingsPoint, mobile);

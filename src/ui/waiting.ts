@@ -13,7 +13,6 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
   if (!native) root.removeAttribute('popover');
   let counts = new Map<BusColor, number>();
   let selected: BusColor | null = null;
-  let anchor: QueueTop | undefined;
   let previousFocus: HTMLElement | null = null;
 
   const colors = Object.keys(PALETTE) as BusColor[];
@@ -21,7 +20,6 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
   // The queue is in canvas coordinates. Side lines may sit under a counter,
   // but never put the guide over passengers who can actually board.
   function position(point: QueueTop) {
-    anchor = point;
     const board = el('#scene').getBoundingClientRect();
     const bar = header.getBoundingClientRect();
     const width = row.offsetWidth;
@@ -34,11 +32,9 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
     root.toggleAttribute('data-header', !byQueue);
     if (byQueue) {
       delete header.dataset.guide;
-      // Keep the pointer centered on the queue even with an even number of colors.
-      const active = row.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-      const tip = active ? active.offsetLeft + active.offsetWidth / 2 : width / 2;
-      const left = Math.max(board.left, Math.min(board.left + point.x - tip, board.right - width));
-      root.style.left = left + width / 2 + 'px';
+      // Leave room for the outer bubbles when rotation puts the queue at one side.
+      const inset = Math.min(board.width / 2, width / 2 + 8);
+      root.style.left = Math.max(board.left + inset, Math.min(board.left + point.x, board.right - inset)) + 'px';
       root.style.top = Math.max(bar.bottom - (tight ? 8 : 5), board.top + point.y - 54) + 'px';
     } else {
       // On a short screen, borrow the stats slot without moving the camera.
@@ -49,8 +45,8 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
     }
   }
 
-  // Keep each color's button while people are boarding, so a refill cannot
-  // interrupt a press or move keyboard focus to a different control.
+  // Each color owns one button for the whole game, even when its count is zero.
+  // Boarding can change the numbers without moving a tap target or losing focus.
   const counters = colors.map(color => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -58,48 +54,27 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
     bubble.dataset.route = color;
     bubble.style.setProperty('--paint', PALETTE[color].hex);
     const number = document.createElement('strong');
-    const suffix = document.createTextNode('');
-    bubble.append(number, suffix);
+    bubble.append(number);
     button.append(bubble);
     button.addEventListener('click', () => select(selected === color ? null : color));
-    return { color, button, bubble, number, suffix };
+    row.append(button);
+    return { color, button, bubble, number };
   });
-  const empty = document.createElement('button');
-  empty.type = 'button';
-  empty.textContent = '0 waiting';
-  empty.setAttribute('aria-label', 'No passengers waiting. Dismiss match guide');
-  empty.addEventListener('click', close);
 
-  function render(keyboard = false) {
-    if (!anchor) return;
-    const focused = document.activeElement;
-    const hadFocus = row.contains(focused);
-    const visible = counters.filter(({ color }) => counts.has(color) && color !== selected);
-    // Keep a selected zero visible after the last match boards.
-    const active = counters.find(({ color }) => color === selected);
-    if (active) visible.splice(Math.ceil(visible.length / 2), 0, active);
-    const descriptions = visible.map(({ color, button, bubble, number, suffix }) => {
+  function render() {
+    if (root.hidden) return;
+    const descriptions = counters.map(({ color, button, bubble, number }) => {
       const count = counts.get(color) ?? 0;
       const label = PALETTE[color].name + ', ' + count + ' waiting';
       const chosen = color === selected;
       button.setAttribute('aria-label', label);
       button.setAttribute('aria-pressed', String(chosen));
       bubble.toggleAttribute('data-selected', chosen);
-      number.textContent = String(count);
-      suffix.data = chosen ? ' waiting' : '';
+      bubble.toggleAttribute('data-zero', count === 0);
+      if (number.textContent !== String(count)) number.textContent = String(count);
       return (chosen ? 'Selected ' : '') + label;
     });
-    const buttons = visible.length ? visible.map(item => item.button) : [empty];
-    root.toggleAttribute('data-empty', !visible.length);
-    if (row.childElementCount !== buttons.length || buttons.some((button, i) => row.children[i] !== button)) {
-      row.replaceChildren(...buttons);
-    }
-    summary.textContent = descriptions.join('. ') || '0 waiting';
-    position(anchor);
-    if (keyboard || hadFocus) {
-      const keep = !keyboard && buttons.find(button => button === focused);
-      (keep || active?.button || buttons[0]).focus({ preventScroll: true });
-    }
+    summary.textContent = descriptions.join('. ');
   }
 
   function update(queue: readonly Person[]) {
@@ -111,13 +86,13 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
     return counts;
   }
 
-  function select(color: BusColor | null, keyboard = false) {
+  function select(color: BusColor | null) {
     selected = color;
     // Counts alone leave the toolbar usable. During a highlight, the first
     // tap over a control still dismisses the guide without firing the action.
     header.inert = actions.inert = color !== null;
     onMatch(color);
-    render(keyboard);
+    render();
   }
 
   function open(point: QueueTop, keyboard: boolean) {
@@ -126,8 +101,9 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
       root.hidden = false;
       if (native) root.showPopover();
     }
-    anchor = point;
-    select(null, keyboard);
+    select(null);
+    position(point);
+    if (keyboard) counters[0].button.focus({ preventScroll: true });
   }
 
   function close() {
@@ -136,7 +112,6 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
     if (native) root.hidePopover();
     root.hidden = true;
     delete header.dataset.guide;
-    anchor = undefined;
     select(null);
     if (restore) previousFocus?.focus({ preventScroll: true });
   }
@@ -144,12 +119,11 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
   row.addEventListener('keydown', event => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     // Follow the visible order. Only activating a button chooses its color.
-    const buttons = Array.from(row.querySelectorAll('button'));
-    const index = buttons.findIndex(button => button === document.activeElement);
+    const index = counters.findIndex(({ button }) => button === document.activeElement);
     if (index < 0) return;
     event.preventDefault();
     const offset = event.key === 'ArrowLeft' ? -1 : 1;
-    buttons[(index + offset + buttons.length) % buttons.length].focus({ preventScroll: true });
+    counters[(index + offset + counters.length) % counters.length].button.focus({ preventScroll: true });
   });
   return { update, open, close, position, isOpen: () => !root.hidden };
 }

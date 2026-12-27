@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { PALETTE } from '../src/game';
 const key = 'bus-jam-v1';
 const expectedShareUrl = 'https://buses.chrisawad.com/';
 
@@ -165,7 +166,7 @@ test('the match guide floats within compact screens without moving the board or 
   await expect(page.locator('#waiting')).toBeHidden();
   await page.keyboard.press('m');
   await expect(guide).toBeVisible();
-  await expect(counts).toHaveCount(new Set(initial.queue.map((p: { color: string }) => p.color)).size);
+  await expect(counts).toHaveCount(Object.keys(PALETTE).length);
   await expect(guide.getByRole('button').first()).toBeFocused();
   await expect(guide.getByRole('button', { pressed: true })).toHaveCount(0);
   await page.keyboard.press('ArrowRight');
