@@ -52,7 +52,7 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
     button.type = 'button';
     const bubble = document.createElement('span');
     bubble.dataset.route = color;
-    bubble.style.setProperty('--paint', PALETTE[color].hex);
+    button.style.setProperty('--paint', PALETTE[color].hex);
     const number = document.createElement('strong');
     bubble.append(number);
     button.append(bubble);
@@ -70,7 +70,6 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
       button.setAttribute('aria-label', label);
       button.setAttribute('aria-pressed', String(chosen));
       bubble.toggleAttribute('data-selected', chosen);
-      bubble.toggleAttribute('data-zero', count === 0);
       if (number.textContent !== String(count)) number.textContent = String(count);
       return (chosen ? 'Selected ' : '') + label;
     });

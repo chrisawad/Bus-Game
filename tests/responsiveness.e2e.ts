@@ -376,7 +376,13 @@ test('holding empty space shows waiting colors and a tap outside dismisses the g
   const absent = initial.buses.find(bus => !initial.queue.some(person => person.color === bus.color))!;
   const zero = guide.locator('[data-route="' + absent.color + '"]');
   await expect(zero).toHaveText('0');
-  await expect(zero).toHaveAttribute('data-zero', '');
+  // Empty colors keep their full fill, and the board shows through between buttons.
+  const fill = await zero.evaluate(node => getComputedStyle(node).backgroundColor);
+  await expect(guide).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  expect(await guide.evaluate(root => getComputedStyle(root, '::before').backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+  await chooseCount(page, absent.color, mobile);
+  await expect(selected).toHaveAttribute('data-route', absent.color);
+  await expect(selected).toHaveCSS('background-color', fill);
   await tapAt(page, empty, mobile);
   await expect(guide).toBeHidden();
 
