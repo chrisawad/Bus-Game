@@ -39,7 +39,7 @@ export function renderDialog(kind: DialogKind, options: DialogOptions) {
       '<p>Get every passenger home by clearing the depot.</p><ol class="help-rules">' +
       '<li><strong>Follow the arrow.</strong> Tap a bus to drive forward. If another bus blocks it, it bumps and returns to its spot.</li>' +
       '<li><strong>Leave room.</strong> Each bus reserves one of five stops as soon as it leaves the yard.</li>' +
-      '<li><strong>Match the middle group.</strong> Hold a bus to focus its color or hold empty space to see the counts. Tap a count or a dimmed bus to switch. Tap a highlighted bus to send it. Tap the wide count or empty space to close.</li>' +
+      '<li><strong>Match the middle group.</strong> Hold anywhere on the board to see the counts. Tap a number to highlight its color, then tap it again to clear the highlight. You can still drive any bus. Tap empty space to hide the counts.</li>' +
       '<li><strong>Fill the bus.</strong> Only matching passengers in the middle can board. The side lines refill the middle. A full bus drives off and frees its stop.</li></ol>' +
       '<p class="help-note">Use Hint to find a clear exit or Undo to take back a move. Press M for the match guide. Settings also has the guide and a keyboard bus list.</p>' +
       '<button class="dialog-primary" data-action="close">Let’s roll ' + icon('arrow') + '</button>';

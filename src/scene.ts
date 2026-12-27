@@ -246,7 +246,7 @@ export class DepotScene {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = .95;
     this.renderer.setClearColor('#eaf2eb', 0);
-    this.renderer.domElement.setAttribute('aria-label', '3D bus depot. Tap a bus to drive or hold to match its color. Press M for the match guide or use Bus list in Settings.');
+    this.renderer.domElement.setAttribute('aria-label', '3D bus depot. Tap a bus to drive. Hold anywhere on the board or press M to show waiting counts. Choose a count to highlight its color. Bus list is in Settings.');
     this.renderer.domElement.setAttribute('role', 'img');
     this.renderer.domElement.hidden = true;
     mount.appendChild(this.renderer.domElement);

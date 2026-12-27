@@ -61,10 +61,7 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
     const suffix = document.createTextNode('');
     bubble.append(number, suffix);
     button.append(bubble);
-    button.addEventListener('click', () => {
-      if (selected === color) close();
-      else select(color);
-    });
+    button.addEventListener('click', () => select(selected === color ? null : color));
     return { color, button, bubble, number, suffix };
   });
   const empty = document.createElement('button');
@@ -116,20 +113,21 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
 
   function select(color: BusColor | null, keyboard = false) {
     selected = color;
+    // Counts alone leave the toolbar usable. During a highlight, the first
+    // tap over a control still dismisses the guide without firing the action.
+    header.inert = actions.inert = color !== null;
     onMatch(color);
     render(keyboard);
   }
 
-  function open(point: QueueTop, color: BusColor | null, keyboard: boolean) {
+  function open(point: QueueTop, keyboard: boolean) {
     if (root.hidden) {
       previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      // A tap over the toolbar should dismiss the guide without triggering an action.
-      header.inert = actions.inert = true;
       root.hidden = false;
       if (native) root.showPopover();
     }
     anchor = point;
-    select(color, keyboard);
+    select(null, keyboard);
   }
 
   function close() {
@@ -137,7 +135,6 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
     const restore = root.contains(document.activeElement);
     if (native) root.hidePopover();
     root.hidden = true;
-    header.inert = actions.inert = false;
     delete header.dataset.guide;
     anchor = undefined;
     select(null);
@@ -146,13 +143,13 @@ export function createWaitingBoard(onMatch: (color: BusColor | null) => void) {
 
   row.addEventListener('keydown', event => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    // Follow the visible order. Only activating a button chooses its color.
+    const buttons = Array.from(row.querySelectorAll('button'));
+    const index = buttons.findIndex(button => button === document.activeElement);
+    if (index < 0) return;
     event.preventDefault();
-    const visible = colors.filter(color => counts.has(color));
-    if (!visible.length) return;
-    const index = selected ? visible.indexOf(selected) : -1;
     const offset = event.key === 'ArrowLeft' ? -1 : 1;
-    const start = index < 0 && offset < 0 ? 0 : index;
-    select(visible[(start + offset + visible.length) % visible.length], true);
+    buttons[(index + offset + buttons.length) % buttons.length].focus({ preventScroll: true });
   });
-  return { update, open, close, position, select, isOpen: () => !root.hidden, get selected() { return selected; } };
+  return { update, open, close, position, isOpen: () => !root.hidden };
 }

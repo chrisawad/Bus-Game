@@ -157,7 +157,63 @@ async function tapAt(page: Page, point: { x: number; y: number }, touch: boolean
   else await page.mouse.click(point.x, point.y);
 }
 
-test('holding a bus widens its count, dimmed buses switch color and matching buses drive without closing', async ({ page }, info) => {
+async function chooseCount(page: Page, color: keyof typeof PALETTE, touch: boolean) {
+  const button = page.locator('#waiting button').filter({ has: page.locator('[data-route="' + color + '"]') });
+  if (touch) await button.tap();
+  else await button.click();
+}
+
+test('holding a bus reveals counts without a color and the first tap drives normally', async ({ page }, info) => {
+  const mobile = info.project.name === 'mobile';
+  await open(page);
+  const initial: GameState = await read(page);
+  const target = page.locator('[data-status="yard"][data-clear="true"][data-matches="true"]').last();
+  const point = await position(page, (await target.getAttribute('data-bus-id'))!);
+  const guide = page.locator('#waiting');
+  await hold(page, point, mobile);
+  await expect(guide.getByRole('button', { pressed: true })).toHaveCount(0);
+  await expect(guide.locator('[data-selected]')).toHaveCount(0);
+  await expect.poll(() => markedBuses(page)).toEqual([]);
+  await expect(page.locator('#settings')).toBeEnabled();
+  expect(await read(page)).toEqual(initial);
+
+  await tapAt(page, point, mobile);
+  await expect.poll(async () => (await read(page)).moves).toBe(initial.moves + 1);
+  await expect.poll(async () => (await read(page)).boarded).toBeGreaterThan(initial.boarded);
+  await expect(guide).toBeVisible();
+  await expect(guide.locator('[data-selected]')).toHaveCount(0);
+  const undo = page.locator('#undo');
+  if (mobile) await undo.tap();
+  else await undo.click();
+  await expect(guide).toBeHidden();
+  await expect(undo).toBeDisabled();
+  expect((await read(page)).buses).toEqual(initial.buses);
+});
+
+test('only a number can focus a color, and a dimmed bus still drives on its first tap', async ({ page }, info) => {
+  const mobile = info.project.name === 'mobile';
+  await open(page);
+  const initial: GameState = await read(page);
+  const target = page.locator('[data-status="yard"][data-clear="true"][data-matches="true"]').last();
+  const point = await position(page, (await target.getAttribute('data-bus-id'))!);
+  const bus = initial.buses.find(bus => bus.id === point.id)!;
+  const other = initial.queue.find(person => person.color !== bus.color)!.color;
+  const guide = page.locator('#waiting');
+  const selected = guide.locator('[data-selected]');
+  await hold(page, point, mobile);
+  await expect(selected).toHaveCount(0);
+  await chooseCount(page, other, mobile);
+  await expect(selected).toHaveAttribute('data-route', other);
+  expect(await read(page)).toEqual(initial);
+  await tapAt(page, point, mobile);
+  await expect.poll(async () => (await read(page)).moves).toBe(initial.moves + 1);
+  await expect(selected).toHaveAttribute('data-route', other);
+  await expect.poll(async () => (await read(page)).boarded).toBeGreaterThan(initial.boarded);
+  await expect(guide).toBeVisible();
+  await expect(selected).toHaveAttribute('data-route', other);
+});
+
+test('a number widens on activation and stays selected as matching passengers board', async ({ page }, info) => {
   const mobile = info.project.name === 'mobile';
   await open(page);
   const initial: GameState = await read(page);
@@ -173,6 +229,8 @@ test('holding a bus widens its count, dimmed buses switch color and matching bus
   const point = await position(page, id);
   await hold(page, point, mobile);
   expect(await counts()).toEqual(expected(initial));
+  await expect(selected).toHaveCount(0);
+  await chooseCount(page, color, mobile);
   await expect(selected).toHaveAttribute('data-route', color);
   await expect(selected).toContainText('waiting');
   expect(await guide.locator('[data-route]').evaluateAll(nodes => {
@@ -189,16 +247,14 @@ test('holding a bus widens its count, dimmed buses switch color and matching bus
     return draws() - start;
   })).toBe(0);
 
-  // A second hold can change the match while the same guide stays open.
+  // Holding a different bus returns to counts without selecting that bus.
   const other = initial.buses.find(bus => bus.color !== color)!;
-  const active = guide.locator(`[data-route="${other.color}"][data-selected]`);
-  await hold(page, await position(page, other.id), mobile, active);
-  await expect(selected).toHaveCount(1);
+  await hold(page, await position(page, other.id), mobile, page.locator('#waiting:not(:has([data-selected]))'));
+  await expect(selected).toHaveCount(0);
+  await expect.poll(() => markedBuses(page)).toEqual([]);
+  expect(await counts()).toEqual(expected(initial));
   expect(await read(page)).toEqual(initial);
-  await tapAt(page, point, mobile);
-  await expect(selected).toHaveAttribute('data-route', color);
-  await expect.poll(() => markedBuses(page)).toEqual(initial.buses.filter(bus => bus.color === color).map(bus => bus.id).sort());
-  expect(await read(page)).toEqual(initial);
+  await chooseCount(page, color, mobile);
   await expect(page.locator('#undo')).toBeDisabled();
 
   await tapAt(page, point, mobile);
@@ -226,7 +282,7 @@ test('holding a bus widens its count, dimmed buses switch color and matching bus
   expect(await counts()).toEqual(expected(initial));
 });
 
-test('floating counts switch focus without sending a bus and the wider count dismisses', async ({ page }, info) => {
+test('floating counts switch color and the wide count clears only the highlight', async ({ page }, info) => {
   const mobile = info.project.name === 'mobile';
   await open(page);
   const initial: GameState = await read(page);
@@ -252,9 +308,36 @@ test('floating counts switch focus without sending a bus and the wider count dis
     expect(await read(page)).toEqual(initial);
   }
   await tapCount(colors[colors.length - 1]);
-  await expect(guide).toBeHidden();
+  await expect(guide).toBeVisible();
+  await expect(pressed).toHaveCount(0);
+  await expect(guide.locator('[data-route]')).toHaveCount(colors.length);
   await expect.poll(() => markedBuses(page)).toEqual([]);
+  await tapAt(page, { x: 12, y: 130 }, mobile);
+  await expect(guide).toBeHidden();
   expect(await read(page)).toEqual(initial);
+});
+
+test('the wider count stays on screen when a landscape route reopens on a narrow phone', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 568 });
+  const active = new Game(18, undefined, { width: 22.5, height: 10.5, busTarget: 100 }, 931246422).state;
+  const save = { version: 7, active, completed: [], best: {}, fast: false, sound: false };
+  await page.addInitScript(({ key, save }) => localStorage.setItem(key, JSON.stringify(save)), { key, save });
+  await open(page);
+  await page.keyboard.press('m');
+  const guide = page.locator('#waiting');
+  await expect(guide).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  // Measure on the same frame as the click, before a later layout can correct the position.
+  const bounds = await guide.evaluate(root => {
+    const before = root.getBoundingClientRect().width;
+    root.querySelectorAll('button')[1].click();
+    const { left, right, width } = root.getBoundingClientRect();
+    return { before, left, right, width };
+  });
+  expect(bounds.width).toBeGreaterThan(bounds.before);
+  expect(bounds.left).toBeGreaterThanOrEqual(0);
+  expect(bounds.right).toBeLessThanOrEqual(320);
 });
 
 test('holding empty space shows waiting colors and a tap outside dismisses the guide', async ({ page }, info) => {
@@ -275,8 +358,9 @@ test('holding empty space shows waiting colors and a tap outside dismisses the g
   await expect(guide).toBeHidden();
 
   await hold(page, await position(page, absent.id), mobile);
-  await expect(selected).toHaveAttribute('data-route', absent.color);
-  await expect(selected.locator('strong')).toHaveText('0');
+  await expect(selected).toHaveCount(0);
+  await expect(guide.locator('[data-route="' + absent.color + '"]')).toHaveCount(0);
+  await chooseCount(page, initial.queue[0].color, mobile);
   const settingsPoint = { x: settings.x + settings.width / 2, y: settings.y + settings.height / 2 };
   await tapAt(page, settingsPoint, mobile);
   await expect(guide).toBeHidden();
@@ -287,7 +371,7 @@ test('holding empty space shows waiting colors and a tap outside dismisses the g
   await expect(page.locator('#settings-panel')).toBeVisible();
 });
 
-test('switches between a hint and a held match, and names the blocker after a bump', async ({ page }, info) => {
+test('holding a blocked bus clears a hint and a normal tap still names the blocker', async ({ page }, info) => {
   const compact = info.project.name === 'mobile';
   if (compact) await page.setViewportSize({ width: 568, height: 320 });
   await open(page);
@@ -296,10 +380,8 @@ test('switches between a hint and a held match, and names the blocker after a bu
   const hinted = page.locator('#bus-controls .hinted');
   const status = page.locator('#status');
   await page.keyboard.press('m');
-  await page.keyboard.press('ArrowRight');
-  await guide.locator('[data-selected]').click();
-  await expect(guide).toBeHidden();
   await page.locator('#hint').click();
+  await expect(guide).toBeHidden();
   const suggested = await hinted.getAttribute('data-bus-id');
   const hint = initial.buses.find(bus => bus.id === suggested)!;
   await expect(status).toHaveText('Try the glowing ' + PALETTE[hint.color].name.toLowerCase() + ' bus.');
@@ -318,7 +400,7 @@ test('switches between a hint and a held match, and names the blocker after a bu
   expect(await read(page)).toEqual(initial);
   await tapAt(page, point, compact);
   await expect(guide).toBeVisible();
-  await expect(guide.locator('[data-selected]')).toHaveAttribute('data-route', bus.color);
+  await expect(guide.locator('[data-selected]')).toHaveCount(0);
   await expect(status).toHaveText('A bump! Move the ' + PALETTE[blocker.color].name.toLowerCase() + ' bus first.');
   expect((await read(page)).moves).toBe(0);
 });

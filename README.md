@@ -11,7 +11,8 @@ A cozy 3D bus traffic puzzle, built with TypeScript, Three.js/WebGL, Tailwind CS
 - A clear bus travels around the depot border to one of **five unlocked stops**.
 - Two independently shuffled overflow lines alternate to refill every vacated space in the 24-person middle group.
 - **Anyone in the middle group** can board a matching bus. Matching passengers board together, then both side lines refill the middle together.
-- Hold a bus for half a second to highlight its color. The wider bubble counts matching passengers in the middle group. Hold empty space to see all waiting colors. Tap a count or a dimmed bus to focus that color. Tap a highlighted bus to drive it and keep the color focused as the queue refills. Tap the wider count or empty space to dismiss. From the keyboard, press **M** to open the guide, use **←** or **→** to change colors and press **Escape** to close. You can also open it from Settings.
+- Hold anywhere on the board for half a second to show the waiting counts above the middle group. Tap a number to highlight its color. Tap another number to switch or the wide number to clear the highlight. Every bus still drives with one tap. Tap empty space to hide the counts.
+- Open the guide from Settings or press **M**. Use **←** or **→** to move between numbers, **Enter** or **Space** to choose, and **Escape** to close.
 - A full bus leaves and releases its stop. **Every bus gone = you win.**
 - When one stop remains, **Hint** previews boarding and refills before suggesting a bus. If every choice would immediately jam the stops, wait for traffic to clear or undo a dispatch.
 - Send several clear buses in quick succession. Each reserves its own stop immediately. Buses choose the quickest available stop and either direction around the border; booked trajectories keep crossing and opposing traffic clear.

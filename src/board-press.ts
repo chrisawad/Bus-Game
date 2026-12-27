@@ -5,7 +5,7 @@ type BoardPoint = { x: number; y: number };
 type Press = BoardPoint & { id?: string; timer: number };
 export type BoardActions = {
   tap: (id?: string) => void;
-  hold: (id?: string) => void;
+  hold: () => void;
 };
 
 // Listen on the whole play area so the blank margins also work on short screens.
@@ -36,8 +36,7 @@ export function bindBoardPress(surface: HTMLElement, hit: (event: PointerEvent) 
     const id = hit(event);
     surface.setPointerCapture(pointerId);
     const timer = window.setTimeout(() => {
-      const press = take(pointerId);
-      if (press) actions.hold(press.id);
+      if (take(pointerId)) actions.hold();
     }, HOLD_MS);
     active.set(pointerId, { id, x, y, timer });
     invalidate();

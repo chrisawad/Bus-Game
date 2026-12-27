@@ -155,21 +155,19 @@ function cancelBoardInput() {
   hud.guide.close();
 }
 
-function openGuide(id?: string, keyboard = false) {
+function openGuide(keyboard = false) {
   if (!ready || transitioning || modal || settings.isOpen() || game.state.phase !== 'playing') return;
   scene.clearHint();
-  const color = id ? game.state.buses.find(bus => bus.id === id)?.color : null;
-  hud.guide.open(scene.guideAnchor(), color ?? null, keyboard);
+  scene.pointerLeave();
+  hud.guide.open(scene.guideAnchor(), keyboard);
 }
 
 function tapBoard(id?: string) {
-  const guide = hud.guide;
-  if (guide.isOpen()) {
-    const bus = id && game.state.buses.find(bus => bus.id === id);
-    if (!bus) { guide.close(); scene.pointerLeave(); return; }
-    if (bus.color !== guide.selected) { guide.select(bus.color); return; }
-  }
   if (id) selectBus(id);
+  else if (hud.guide.isOpen()) {
+    hud.guide.close();
+    scene.pointerLeave();
+  }
 }
 
 function selectBus(id: string) {
@@ -310,7 +308,7 @@ el('#sound').addEventListener('click', () => { audio.enable(); progress.sound = 
 el('#win-voice').addEventListener('click', () => { progress.winVoice = !progress.winVoice; updatePreferences(progress); persist(); });
 el('#match-guide').addEventListener('click', () => {
   settings.close();
-  openGuide(undefined, true);
+  openGuide(true);
 });
 el('#speed').addEventListener('click', () => { progress.fast = !progress.fast; updatePreferences(progress); persist(); });
 window.addEventListener('keydown', event => {
@@ -320,7 +318,7 @@ window.addEventListener('keydown', event => {
   if (key === 'm' && !event.repeat) {
     scene.cancelPresses();
     if (hud.guide.isOpen()) hud.guide.close();
-    else openGuide(undefined, true);
+    else openGuide(true);
   }
   if (key === 'z') { event.preventDefault(); doUndo(); } if (key === 'h') el<HTMLButtonElement>('#hint').click(); if (key === 'r') showDialog('retry');
 });
@@ -379,8 +377,8 @@ async function boot() {
       if (!transitioning) hud.updateView(game, scene);
     };
     scene.onHover = (bus: Bus | null) => {
-      if (!modal) el('#scene').setAttribute('title', bus ? PALETTE[bus.color].name + ' bus · ' + bus.capacity + ' seats · ' +
-        (hud.guide.isOpen() && hud.guide.selected !== bus.color ? 'Click to focus' : 'Click to drive · Hold to match') : '');
+      if (!modal) el('#scene').setAttribute('title', bus ?
+        PALETTE[bus.color].name + ' bus · ' + bus.capacity + ' seats · Click to drive · Hold for counts' : '');
     };
     startSession(game);
     scene.renderer.domElement.hidden = false;

@@ -169,6 +169,9 @@ test('the match guide floats within compact screens without moving the board or 
   await expect(guide.getByRole('button').first()).toBeFocused();
   await expect(guide.getByRole('button', { pressed: true })).toHaveCount(0);
   await page.keyboard.press('ArrowRight');
+  await expect(guide.getByRole('button').nth(1)).toBeFocused();
+  await expect(selected).toHaveCount(0);
+  await page.keyboard.press('Space');
   await expect(guide.getByRole('button', { pressed: true })).toBeFocused();
   const chosen = await selected.getAttribute('data-route');
   await expect(guide.locator('svg')).toHaveCount(0);
@@ -218,9 +221,17 @@ test('the match guide floats within compact screens without moving the board or 
   await expect(selected).toHaveCount(0);
   await page.keyboard.press('Enter');
   await expect(guide.getByRole('button', { pressed: true })).toBeFocused();
+  const first = await selected.getAttribute('data-route');
   await page.keyboard.press('ArrowRight');
-  await expect(guide.getByRole('button', { pressed: true })).toBeFocused();
+  await expect(selected).toHaveAttribute('data-route', first!);
+  await expect(guide.getByRole('button', { pressed: true })).not.toBeFocused();
   await page.keyboard.press('Enter');
+  await expect(guide.getByRole('button', { pressed: true })).toBeFocused();
+  await expect(selected).not.toHaveAttribute('data-route', first!);
+  await page.keyboard.press('Enter');
+  await expect(selected).toHaveCount(0);
+  await expect(guide).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(guide).toBeHidden();
   await page.locator('#settings').click();
   const summary = page.locator('#keyboard-panel summary');
@@ -243,6 +254,9 @@ test('settings remain usable when the native Popover API is unavailable', async 
   await expect(page.locator('#waiting')).toBeVisible();
   await page.locator('#waiting button').first().click();
   await page.locator('#waiting [data-selected]').click();
+  await expect(page.locator('#waiting [data-selected]')).toHaveCount(0);
+  await expect(page.locator('#waiting')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.locator('#waiting')).toBeHidden();
 });
 
