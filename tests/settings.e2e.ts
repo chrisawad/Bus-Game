@@ -149,48 +149,80 @@ test('floating settings support keyboard dismissal, saved preferences, and help'
   expect((await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key)).active.crowdSeed).toBe(saved.active.crowdSeed);
 });
 
-test('the match guide fits compact screens and remembers the preference without changing the route', async ({ page }) => {
+test('the match guide floats within compact screens without moving the board or changing saved play', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('./');
   const board = page.locator('#scene');
   await expect(board).toHaveAttribute('aria-busy', 'false');
   const read = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key);
   const initial = (await read()).active;
-  const guide = page.getByRole('group', { name: /Waiting in the middle/ });
-  const shapes = guide.getByRole('button');
-  await expect(shapes).toHaveCount(6);
-  for (const [width, height] of [[320, 568], [390, 844], [568, 320], [844, 390], [992, 720], [1366, 860]]) {
+  const guide = page.getByRole('group', { name: 'Match guide' });
+  const counts = guide.locator('[data-route]');
+  const selected = guide.locator('[data-selected]');
+  const positions = () => page.locator('#bus-controls button').evaluateAll(nodes =>
+    nodes.map(node => [node.getAttribute('data-screen-x'), node.getAttribute('data-screen-y')]));
+  const original = await positions();
+  await expect(page.locator('#waiting')).toBeHidden();
+  await page.keyboard.press('m');
+  await expect(guide).toBeVisible();
+  await expect(counts).toHaveCount(new Set(initial.queue.map((p: { color: string }) => p.color)).size);
+  await expect(guide.getByRole('button').first()).toBeFocused();
+  await expect(guide.getByRole('button', { pressed: true })).toHaveCount(0);
+  await page.keyboard.press('ArrowRight');
+  await expect(guide.getByRole('button', { pressed: true })).toBeFocused();
+  const chosen = await selected.getAttribute('data-route');
+  await expect(guide.locator('svg')).toHaveCount(0);
+  expect(await positions()).toEqual(original);
+  for (const [width, height] of [[320, 480], [320, 568], [390, 844], [568, 320], [844, 390], [992, 720], [1366, 860]]) {
     await page.setViewportSize({ width, height });
-    const problems = await guide.evaluate(root => {
-      const buttons = [...root.querySelectorAll('button')];
-      const other = [...document.querySelectorAll('.brand, .level-stats, #level-badge, #settings, .bottom-actions button')];
-      return buttons.filter(button => {
+    await expect.poll(() => guide.evaluate(root => {
+      const panel = root.getBoundingClientRect();
+      const clipped = [...root.querySelectorAll<HTMLElement>('[data-route]')].filter(node => {
+        const box = node.getBoundingClientRect();
+        return box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight ||
+          box.height > 40 || node.scrollWidth > node.clientWidth + 1;
+      }).map(node => node.dataset.route);
+      if (panel.height !== 44 || panel.top > innerHeight / 3 || root.scrollHeight > root.clientHeight + 1) clipped.push('guide');
+      let edge = 0;
+      for (const button of root.querySelectorAll('button')) {
         const box = button.getBoundingClientRect();
-        return box.width < 44 || box.height < 44 || box.left < 0 || box.top < 0 ||
-          box.right > innerWidth || box.bottom > innerHeight || button.scrollWidth > button.clientWidth + 1 ||
-          [...other, ...buttons].some(node => {
-            const b = node.getBoundingClientRect();
-            return node !== button && b.width && b.left < box.right && b.right > box.left && b.top < box.bottom && b.bottom > box.top;
-          });
-      }).map(button => button.dataset.route);
-    });
-    expect(problems, width + ' × ' + height).toEqual([]);
+        if (box.width < 44 || box.height < 44 || box.left < edge || box.right > innerWidth) clipped.push('color button');
+        edge = box.right;
+      }
+      const canvas = document.querySelector('#scene canvas')!.getBoundingClientRect();
+      const covered = [...document.querySelectorAll<HTMLButtonElement>('[data-status="yard"]')].filter(bus => {
+        const x = canvas.left + Number(bus.dataset.screenX);
+        const y = canvas.top + Number(bus.dataset.screenY);
+        return x > panel.left && x < panel.right && y > panel.top && y < panel.bottom;
+      });
+      return [...clipped, ...covered.map(bus => bus.dataset.busId)];
+    }), { message: width + ' × ' + height }).toEqual([]);
+    await expect(selected).toHaveAttribute('data-route', chosen!);
   }
-  await page.setViewportSize({ width: 568, height: 320 });
-  await guide.locator('button:enabled').first().click();
-  const preference = page.getByRole('button', { name: 'Match guide' });
-  await page.locator('#settings').click();
-  await expect(preference).toHaveAttribute('aria-pressed', 'true');
-  await preference.press('Enter');
+  await page.keyboard.press('Escape');
   await expect(guide).toBeHidden();
+  // An older save may have disabled the permanent row. It must still allow a hold.
+  await page.evaluate(key => {
+    const save = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...save, matchGuide: false }));
+  }, key);
   await page.reload();
   await expect(board).toHaveAttribute('aria-busy', 'false');
   await expect(guide).toBeHidden();
   expect((await read()).active).toEqual(initial);
+  await page.setViewportSize({ width: 568, height: 320 });
   await page.locator('#settings').click();
-  await expect(preference).toHaveAttribute('aria-pressed', 'false');
-  await preference.click();
+  await page.getByRole('button', { name: 'Match guide' }).press('Enter');
+  await expect(page.locator('#settings-panel')).toBeHidden();
   await expect(guide).toBeVisible();
-  await expect(guide.locator('[aria-pressed="true"]')).toHaveCount(0);
+  await expect(selected).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(guide.getByRole('button', { pressed: true })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(guide.getByRole('button', { pressed: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(guide).toBeHidden();
+  await page.locator('#settings').click();
   const summary = page.locator('#keyboard-panel summary');
   await summary.press('Enter');
   await expect(summary).toBeFocused();
@@ -207,6 +239,11 @@ test('settings remain usable when the native Popover API is unavailable', async 
   await expect(page.locator('#settings')).toBeFocused();
   await page.locator('#settings').click(); await page.locator('#settings-close').click();
   await expect(page.locator('#settings-panel')).toBeHidden();
+  await page.keyboard.press('m');
+  await expect(page.locator('#waiting')).toBeVisible();
+  await page.locator('#waiting button').first().click();
+  await page.locator('#waiting [data-selected]').click();
+  await expect(page.locator('#waiting')).toBeHidden();
 });
 
 test('bottom controls fit the visible viewport and clear the system navigation bar', async ({ page }) => {

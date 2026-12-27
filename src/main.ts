@@ -3,7 +3,6 @@ import { registerSW } from 'virtual:pwa-register';
 import { Game, PALETTE, collisionFor, type Bus } from './game';
 import { RouteSession, type RouteEvent } from './engine/route-session';
 import { DepotScene } from './scene';
-import { routeSymbol } from './route-symbols';
 import { SaveManager, type Save } from './storage';
 import { createWinCelebration } from './celebration';
 import { createGameAudio } from './services/audio';
@@ -18,7 +17,7 @@ import { renderDialog, syncInstallDialog, type DialogKind } from './ui/dialogs';
 
 const newCrowdSeed = () => Math.floor(Math.random() * 0x100000000);
 let game: Game;
-const progress: Omit<Save, 'active' | 'undo'> = { version: 7, completed: [], best: {}, sound: false, fast: false, matchGuide: true };
+const progress: Omit<Save, 'active' | 'undo'> = { version: 7, completed: [], best: {}, sound: false, fast: false };
 let scene: DepotScene;
 let ready = false, transitioning = true;
 let graphicsFailed = false;
@@ -58,6 +57,7 @@ window.addEventListener('pageshow', frames.wake);
 function setLoading(active: boolean, title = 'Opening the depot…', detail = 'Getting your buses and passengers ready.') {
   if (graphicsFailed && !active) return;
   transitioning = active;
+  if (active) cancelBoardInput();
   if (!active) {
     frames.wake();
     queueMicrotask(showPendingNotice);
@@ -124,7 +124,6 @@ function sync(reason: RouteEvent['type'] | 'reset') {
 function handleRouteEvent(event: RouteEvent) {
   switch (event.type) {
     case 'dispatched':
-      hud.clearMatch();
       tone('tap');
       el('#status-strip').hidden = true;
       scene.drive(event.bus, event.arrive, event.points);
@@ -148,8 +147,29 @@ function handleRouteEvent(event: RouteEvent) {
 }
 
 function describeBus(bus: Bus) {
-  const name = PALETTE[bus.color].name.toLowerCase() + ' bus';
-  return progress.matchGuide ? name + ' with the ' + routeSymbol(bus.color).name : name;
+  return PALETTE[bus.color].name.toLowerCase() + ' bus';
+}
+
+function cancelBoardInput() {
+  scene?.cancelPresses();
+  hud.guide.close();
+}
+
+function openGuide(id?: string, keyboard = false) {
+  if (!ready || transitioning || modal || settings.isOpen() || game.state.phase !== 'playing') return;
+  scene.clearHint();
+  const color = id ? game.state.buses.find(bus => bus.id === id)?.color : null;
+  hud.guide.open(scene.guideAnchor(), color ?? null, keyboard);
+}
+
+function tapBoard(id?: string) {
+  const guide = hud.guide;
+  if (guide.isOpen()) {
+    const bus = id && game.state.buses.find(bus => bus.id === id);
+    if (!bus) { guide.close(); scene.pointerLeave(); return; }
+    if (bus.color !== guide.selected) { guide.select(bus.color); return; }
+  }
+  if (id) selectBus(id);
 }
 
 function selectBus(id: string) {
@@ -166,7 +186,6 @@ function selectBus(id: string) {
   if (result.type === 'full') { tone('full'); say('All five stops are full. Wait for a bus to leave or use Undo.', true); return; }
   if (result.type === 'busy') { say('That bus is already on its way. Choose a bus in the jam.'); return; }
   if (result.type === 'bump') {
-    hud.clearMatch();
     tone('bump');
     say('A bump! Move the ' + describeBus(result.collision.blocker) + ' first.', true);
     scene.bump(result.bus, result.collision.distance, () => {
@@ -178,7 +197,6 @@ function selectBus(id: string) {
 }
 
 function startSession(next: Game) {
-  hud.clearMatch();
   game = next;
   session = new RouteSession(game, handleRouteEvent);
   sync('reset');
@@ -186,6 +204,7 @@ function startSession(next: Game) {
 
 async function doUndo() {
   if (!ready || transitioning) return;
+  cancelBoardInput();
   if (!game.undo()) { say('Your first move is still ahead of you.'); return; }
   transitioning = true;
   const notice = setTimeout(() => setLoading(true, 'Rewinding your last move…', 'Putting your buses and passengers back.'), 120);
@@ -238,6 +257,7 @@ function applyUpdate(button: HTMLButtonElement) {
 
 function showDialog(kind: DialogKind) {
   if (kind === 'install' && installFlow.isInstalled()) return;
+  cancelBoardInput();
   settings.close();
   const dialog = el<HTMLDialogElement>('#dialog');
   if (dialog.open) closeDialog();
@@ -258,6 +278,7 @@ el<HTMLDialogElement>('#dialog').addEventListener('cancel', event => {
 });
 el('#help').addEventListener('click', () => showDialog('help')); el('#retry').addEventListener('click', () => showDialog('retry'));
 el('#loading-install-help').addEventListener('click', () => showDialog('install'));
+for (const selector of ['#settings', '#share', '#install']) el(selector).addEventListener('click', cancelBoardInput);
 el('#share').addEventListener('click', async () => {
   const data = { title: 'Bus Jam', url: publicGameUrl };
   if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
@@ -276,7 +297,7 @@ el('#share').addEventListener('click', async () => {
 for (const id of ['#level-badge', '#choose-level']) el(id).addEventListener('click', () => showDialog('level'));
 el('#undo').addEventListener('click', doUndo);
 el('#hint').addEventListener('click', () => {
-  hud.clearMatch();
+  cancelBoardInput();
   scene.clearHint();
   const bus = game.hint();
   if (bus) {
@@ -288,17 +309,19 @@ el('#hint').addEventListener('click', () => {
 el('#sound').addEventListener('click', () => { audio.enable(); progress.sound = !progress.sound; tone('tap'); updatePreferences(progress); persist(); });
 el('#win-voice').addEventListener('click', () => { progress.winVoice = !progress.winVoice; updatePreferences(progress); persist(); });
 el('#match-guide').addEventListener('click', () => {
-  progress.matchGuide = !progress.matchGuide;
-  hud.clearMatch();
-  scene.showMatches(null, progress.matchGuide);
-  updatePreferences(progress);
-  persist();
+  settings.close();
+  openGuide(undefined, true);
 });
 el('#speed').addEventListener('click', () => { progress.fast = !progress.fast; updatePreferences(progress); persist(); });
 window.addEventListener('keydown', event => {
   if (!ready || transitioning || modal || settings.isOpen() || event.ctrlKey || event.metaKey || event.altKey || /INPUT|TEXTAREA|SELECT/.test((event.target as HTMLElement)?.tagName)) return;
-  if (event.key === 'Escape') { hud.clearMatch(); scene.clearHint(); }
+  if (event.key === 'Escape') { cancelBoardInput(); scene.clearHint(); }
   const key = event.key.toLowerCase();
+  if (key === 'm' && !event.repeat) {
+    scene.cancelPresses();
+    if (hud.guide.isOpen()) hud.guide.close();
+    else openGuide(undefined, true);
+  }
   if (key === 'z') { event.preventDefault(); doUndo(); } if (key === 'h') el<HTMLButtonElement>('#hint').click(); if (key === 'r') showDialog('retry');
 });
 const installFlow = setupInstall(el<HTMLButtonElement>('#install'), () => showDialog('install'), () => el('#settings').focus(), installed => {
@@ -342,14 +365,13 @@ async function boot() {
     const { saved, state } = await prepareLevel({ type: 'load', raw: saves.readSaveText(), yard: currentYard(), crowdSeed: newCrowdSeed() });
     if (saved) Object.assign(progress, {
       completed: saved.completed, best: saved.best, sound: saved.sound, fast: saved.fast,
-      winVoice: saved.winVoice === true, matchGuide: saved.matchGuide ?? true,
+      winVoice: saved.winVoice === true,
     });
     game = new Game(state.level, state);
     game.restoreUndo(saved?.undo);
     updatePreferences(progress);
-    scene = new DepotScene(el('#scene'), game.state, selectBus, playArea);
-    scene.showMatches(null, progress.matchGuide ?? true);
-    for (const selector of ['.site-header', '.level-header', '#waiting', '.control-bar', '.app-actions']) scene.resizeObserver.observe(el(selector));
+    scene = new DepotScene(el('#scene'), game.state, { tap: tapBoard, hold: openGuide }, playArea);
+    for (const selector of ['.site-header', '.level-header', '.control-bar', '.app-actions']) scene.resizeObserver.observe(el(selector));
     await scene.reset(game.state);
     scene.onWake = frames.wake;
     scene.onHintEnd = hud.clearHint;
@@ -357,7 +379,8 @@ async function boot() {
       if (!transitioning) hud.updateView(game, scene);
     };
     scene.onHover = (bus: Bus | null) => {
-      if (!modal) el('#scene').setAttribute('title', bus ? PALETTE[bus.color].name + ' bus · ' + bus.capacity + ' seats · Click to drive' : '');
+      if (!modal) el('#scene').setAttribute('title', bus ? PALETTE[bus.color].name + ' bus · ' + bus.capacity + ' seats · ' +
+        (hud.guide.isOpen() && hud.guide.selected !== bus.color ? 'Click to focus' : 'Click to drive · Hold to match') : '');
     };
     startSession(game);
     scene.renderer.domElement.hidden = false;

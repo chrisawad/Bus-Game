@@ -95,22 +95,6 @@ describe('independent Bus Jam windows', () => {
     expect(latest().completed.sort()).toEqual([2, 3]);
   });
 
-  it('keeps an independently changed match guide when an older tab saves another preference', () => {
-    const { openTab, latest } = setup();
-    const a = openTab(), b = openTab();
-    a.save.matchGuide = false;
-    expect(a.manager.writeSave(a.save)).toBe(true);
-    // An absent value in old v7 saves means the guide is on.
-    b.save.matchGuide = true;
-    b.save.fast = true;
-    expect(b.manager.writeSave(b.save)).toBe(true);
-    expect(latest()).toMatchObject({ matchGuide: false, fast: true });
-    a.save.matchGuide = true;
-    expect(a.manager.writeSave(a.save)).toBe(true);
-    expect(latest()).toMatchObject({ matchGuide: true, fast: true });
-    expect(decodeSave(JSON.stringify({ ...a.save, matchGuide: 'no' }))?.matchGuide).toBeUndefined();
-  });
-
   it('keeps the last undo checkpoint for both active and parked routes, ignoring invalid ones', () => {
     const { data, openTab, latest } = setup();
     const { manager, save } = openTab();

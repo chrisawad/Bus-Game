@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BUS_SCALE, PALETTE, VECTOR, directionAngle, type Bus, type BusColor, type DockedBus, type Direction, type GameState, type BoardingWave } from './game';
-import { routeSymbol } from './route-symbols';
 import { AnimationController } from './rendering/AnimationController';
+import { bindBoardPress, type BoardActions } from './board-press';
 import { PassengerRenderer } from './rendering/PassengerRenderer';
 import { Traffic, createDepotLayout, DOCK_X, BAY_WIDTH, BAY_LENGTH, YARD_TOP, arrivalRoute, departureRoutes, yardPosition, type DepotLayout, type Point } from './traffic';
 import { yieldToBrowser } from './scheduling';
@@ -98,38 +98,6 @@ function rail(parent: THREE.Object3D, points: THREE.Vector3[], color = '#fbf9ef'
   const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, thickness, 6, false), material(color));
   mesh.castShadow = true; parent.add(mesh);
 }
-const routeMarks = new Map<BusColor, THREE.SpriteMaterial>();
-function routeMark(color: BusColor) {
-  let material = routeMarks.get(color);
-  if (!material) {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 96;
-    const ctx = canvas.getContext('2d')!;
-    const shape = new Path2D(routeSymbol(color).path);
-    ctx.scale(4, 4);
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#fffdf2';
-    ctx.lineWidth = 3;
-    ctx.stroke(shape);
-    ctx.fillStyle = '#143432';
-    ctx.fill(shape, 'evenodd');
-    const map = new THREE.CanvasTexture(canvas);
-    map.colorSpace = THREE.SRGBColorSpace;
-    // Face the player even as the depot turns. A depth test would clip
-    // the bottom half of the upright sticker against the sloping roof.
-    material = new THREE.SpriteMaterial({ map, depthTest: false, depthWrite: false, toneMapped: false });
-    routeMarks.set(color, material);
-  }
-  return material;
-}
-
-function roofMark(bus: Bus) {
-  const mark = new THREE.Sprite(routeMark(bus.color));
-  mark.scale.setScalar(bus.length < 2 ? .36 : .43);
-  mark.position.set(0, .81, (bus.length - .18) / 2 - .36);
-  return mark;
-}
-
 function busPaint(color: BusColor) {
   return color === 'yellow' ? { hex: '#f4c207', light: '#efc41a' } : PALETTE[color];
 }
@@ -180,7 +148,6 @@ function createBus(bus: Bus) {
     outline.rotation.copy(arrow.rotation); outline.position.copy(arrow.position); outline.position.y -= .002;
     outline.scale.copy(arrow.scale).multiplyScalar(1.2); group.add(outline);
   }
-  group.add(roofMark(bus));
   mergeStaticMeshes(group);
   wheelGeometry.dispose(); hubGeometry.dispose();
   group.scale.setScalar(BUS_SCALE);
@@ -198,9 +165,7 @@ function busAppearance(group: THREE.Group, color: BusColor) {
   const paint = panels.map(mesh => ({
     mesh, original: mesh.material, muted: material(mesh.material === body ? '#889b96' : '#adbfba'),
   }));
-  const mark = group.children.find(child => child instanceof THREE.Sprite)!;
-  return (guide: boolean, muted: boolean) => {
-    mark.visible = guide && !muted;
+  return (muted: boolean) => {
     for (const panel of paint) panel.mesh.material = muted ? panel.muted : panel.original;
   };
 }
@@ -230,10 +195,9 @@ export class DepotScene {
   raycaster = new THREE.Raycaster();
   pointer = new THREE.Vector2();
   hovered: string | null = null;
-  presses = new Map<number, { id?: string; x: number; y: number }>();
+  private readonly presses: ReturnType<typeof bindBoardPress>;
   private readonly bumpMotions = new Map<string, () => void>();
   private match: BusColor | null = null;
-  private guide = true;
   private hinted: string | null = null;
   onHintEnd?: () => void;
   hintUntil = 0;
@@ -250,7 +214,7 @@ export class DepotScene {
 
   get needsViewFrame() { return this.dirty || !!this.turn; }
   private get animating() {
-    const pulsing = !this.reduced && (!!this.hovered || !!this.hinted || this.presses.size > 0);
+    const pulsing = !this.reduced && ((!!this.hovered && !this.match) || !!this.hinted || this.presses.active.size > 0);
     return this.passengers.moving || this.animations.active || this.traffic.routes.size > 0 ||
       this.particles.length > 0 || pulsing;
   }
@@ -267,13 +231,12 @@ export class DepotScene {
   onViewSettled?: () => void;
   reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private readonly animations = new AnimationController(this.reduced, () => this.onWake?.());
-  onSelect: (id: string) => void;
   onHover?: (bus: Bus | null) => void;
   resizeObserver: ResizeObserver;
   disposed = false;
-  constructor(mount: HTMLElement, state: GameState, onSelect: (id: string) => void,
+  constructor(mount: HTMLElement, state: GameState, actions: BoardActions,
     readonly playArea: () => { width: number; height: number; centerOffset: number }) {
-    this.mount = mount; this.state = state; this.onSelect = onSelect;
+    this.mount = mount; this.state = state;
     this.layout = createDepotLayout(state.yard); this.traffic = new Traffic(this.layout);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -283,7 +246,7 @@ export class DepotScene {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = .95;
     this.renderer.setClearColor('#eaf2eb', 0);
-    this.renderer.domElement.setAttribute('aria-label', '3D bus depot. Match buses to passengers in the middle. Select a bus to follow its arrow. For keyboard controls, open Bus list in Settings.');
+    this.renderer.domElement.setAttribute('aria-label', '3D bus depot. Tap a bus to drive or hold to match its color. Press M for the match guide or use Bus list in Settings.');
     this.renderer.domElement.setAttribute('role', 'img');
     this.renderer.domElement.hidden = true;
     mount.appendChild(this.renderer.domElement);
@@ -299,14 +262,13 @@ export class DepotScene {
     this.scene.add(sun);
     this.passengers = new PassengerRenderer(this.scene, material);
     this.buildEnvironment(); mergeStaticMeshes(this.world);
+    this.presses = bindBoardPress(mount.closest('main') ?? mount,
+      event => event.target === this.renderer.domElement ? this.hit(event) : undefined,
+      actions, () => { this.dirty = true; });
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(mount); this.resize();
     this.renderer.domElement.addEventListener('pointermove', this.pointerMove);
     this.renderer.domElement.addEventListener('pointerleave', this.pointerLeave);
-    this.renderer.domElement.addEventListener('pointerup', this.pointerUp);
-    this.renderer.domElement.addEventListener('pointerdown', this.pointerDown);
-    this.renderer.domElement.addEventListener('pointercancel', this.pointerCancel);
-    this.renderer.domElement.addEventListener('lostpointercapture', this.pointerCancel);
     this.renderer.domElement.addEventListener('webglcontextlost', event => {
       event.preventDefault();
       mount.dispatchEvent(new CustomEvent('graphicslost', { bubbles: true }));
@@ -390,7 +352,7 @@ export class DepotScene {
       this.layout = createDepotLayout(state.yard); this.traffic = new Traffic(this.layout);
     }
     this.clearHint();
-    this.state = state; this.animations.clear(); this.hovered = null; this.presses.clear(); this.dirty = true;
+    this.state = state; this.animations.clear(); this.hovered = null; this.cancelPresses(); this.dirty = true;
     if (changed) { this.buildEnvironment(); mergeStaticMeshes(this.world); }
     this.traffic.clear(); this.trips.clear(); this.bumping.clear(); this.bumpMotions.clear();
     const incoming = new Map(state.buses.map(bus => [bus.id, bus]));
@@ -449,7 +411,7 @@ export class DepotScene {
       const landscape = matchMedia('(orientation: landscape)').matches;
       const next = wideDepot === landscape ? 0 : QUARTER_TURN;
       if (next !== this.targetAngle) {
-        this.presses.clear(); this.pointerLeave();
+        this.cancelPresses(); this.pointerLeave();
         this.targetAngle = next;
         this.turn = { from: this.viewAngle, start: performance.now() };
       }
@@ -525,39 +487,22 @@ export class DepotScene {
     this.onHover?.(this.state.buses.find(b => b.id === this.hovered) ?? null);
   };
   pointerLeave = () => { this.hovered = null; this.dirty = true; this.onHover?.(null); };
-  pointerDown = (event: PointerEvent) => {
-    if (event.button !== 0 || (!event.isPrimary && event.pointerType !== 'touch')) return;
-    this.presses.set(event.pointerId, { id: this.hit(event), x: event.clientX, y: event.clientY });
-    this.dirty = true;
-    this.renderer.domElement.setPointerCapture(event.pointerId);
-  };
-  pointerCancel = (event: PointerEvent) => { this.presses.delete(event.pointerId); this.dirty = true; };
-  pointerUp = (event: PointerEvent) => {
-    if (event.button !== 0) return;
-    const pressed = this.presses.get(event.pointerId);
-    if (!pressed) return;
-    this.presses.delete(event.pointerId); this.dirty = true;
-    if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 12) return;
-    if (this.renderer.domElement.hasPointerCapture(event.pointerId)) this.renderer.domElement.releasePointerCapture(event.pointerId);
-    const id = pressed.id;
-    if (id) this.onSelect(id);
-  };
+  cancelPresses() { this.presses.cancel(); }
   // A match keeps the whole color group visible. Hint singles out just
-  // one bus in the yard, even when several buses share the same symbol.
+  // one bus in the yard, even when several buses share the same color.
   private refreshBusAppearance() {
     for (const bus of this.state.buses) {
       const muted = this.hinted
-        ? this.guide && bus.status === 'yard' && bus.id !== this.hinted
+        ? bus.status === 'yard' && bus.id !== this.hinted
         : this.match !== null && bus.color !== this.match;
-      this.buses.get(bus.id)?.appearance(this.guide, muted);
+      this.buses.get(bus.id)?.appearance(muted);
     }
     this.dirty = true;
   }
-  showMatches(color: BusColor | null, guide = this.guide) {
-    if (this.match === color && this.guide === guide) return;
+  showMatches(color: BusColor | null) {
+    if (this.match === color) return;
     this.match = color;
-    this.guide = guide;
-    this.passengers.showMatches(color, color ? routeMark(color).map : null);
+    this.passengers.showMatches(color);
     if (this.hinted) this.clearHint();
     else this.refreshBusAppearance();
   }
@@ -663,6 +608,14 @@ export class DepotScene {
     const p = position.clone().project(this.camera);
     return { x: (p.x + 1) * this.viewWidth / 2, y: (-p.y + 1) * this.viewHeight / 2 };
   }
+  guideAnchor() {
+    const top = this.project(this.passengers.queueTop(this.layout));
+    if (this.targetAngle === QUARTER_TURN) {
+      // The queue is beside the buses after a turn. Stay above the depot.
+      top.y = this.project(v(this.layout.frameWidth / 2, this.layout.WORLD_CENTER_Z)).y;
+    }
+    return top;
+  }
   busScreenPosition(id: string) {
     const bus = this.buses.get(id);
     if (!bus) return null;
@@ -686,7 +639,7 @@ export class DepotScene {
     }
     this.mount.dataset.traffic = String(this.traffic.routes.size);
     this.animations.advance(dt);
-    this.passengers.update(dt, this.camera.quaternion);
+    this.passengers.update(dt);
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i]; p.life -= dt;
       if (p.life <= 0) { this.scene.remove(p.mesh); this.particles.splice(i, 1); continue; }
@@ -698,12 +651,12 @@ export class DepotScene {
     this.render();
   }
   render() {
-    const pressedIds = new Set([...this.presses.values()].map(press => press.id));
+    const pressedIds = new Set([...this.presses.active.values()].map(press => press.id));
     for (const bus of this.state.buses) {
       const visual = this.buses.get(bus.id)!;
       const hinted = bus.id === this.hinted;
       const matching = bus.color === this.match;
-      visual.halo.visible = bus.status === 'yard' && (pressedIds.has(bus.id) || bus.id === this.hovered || hinted || matching);
+      visual.halo.visible = bus.status === 'yard' && (pressedIds.has(bus.id) || (!this.match && bus.id === this.hovered) || hinted || matching);
       if (visual.halo.visible) {
         visual.halo.position.copy(visual.group.position); visual.halo.position.y = .095;
         const pulse = this.reduced || matching ? 0 : Math.sin(this.elapsed * 5) * .025;

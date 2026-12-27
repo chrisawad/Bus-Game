@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { InstancedMesh, MeshBasicMaterial, MeshStandardMaterial, Scene, Texture } from 'three';
+import { InstancedMesh, MeshStandardMaterial, Scene } from 'three';
 import { DEFAULT_YARD, Game } from '../src/game';
 import { createDepotLayout, yardForLevel } from '../src/yard';
 import { AnimationController } from '../src/rendering/AnimationController';
@@ -32,29 +32,49 @@ it('highlights only the matching middle passengers and restores the original bat
   passengers.sync(game.state, createDepotLayout(game.state.yard), true);
   passengers.update(0);
   const batches = scene.children.filter((mesh): mesh is InstancedMesh => mesh instanceof InstancedMesh);
-  const marks = batches.find(batch => batch.material instanceof MeshBasicMaterial)!;
-  const sizes = () => batches.filter(batch => batch !== marks).map(batch => batch.count);
+  const sizes = () => batches.map(batch => batch.count);
   const before = sizes();
-  expect(marks.visible).toBe(false);
   const { queue } = game.state;
   for (const color of new Set(queue.map(person => person.color))) {
-    const texture = new Texture();
-    passengers.showMatches(color, texture);
+    passengers.showMatches(color);
     passengers.update(0);
     const matching = queue.filter(person => person.color === color).length;
-    expect(marks.visible).toBe(true);
-    expect(marks.count).toBe(matching);
-    expect((marks.material as MeshBasicMaterial).map).toBe(texture);
     expect(sizes().filter(Boolean).sort((a, b) => a - b)).toEqual([matching, passengers.people.size - matching]);
     const versions = batches.map(mesh => mesh.instanceMatrix.version);
     passengers.update(.1);
     expect(batches.map(mesh => mesh.instanceMatrix.version)).toEqual(versions);
   }
-  passengers.showMatches(null, null);
+  passengers.showMatches(null);
   passengers.update(0);
-  expect(marks.count).toBe(0);
-  expect(marks.visible).toBe(false);
   expect(sizes()).toEqual(before);
+});
+
+it('keeps the focused color on the walk to the bus and applies it to the refill', () => {
+  const game = new Game(1, undefined, yardForLevel(1, DEFAULT_YARD), 4);
+  const layout = createDepotLayout(game.state.yard);
+  const scene = new Scene();
+  const passengers = new PassengerRenderer(scene, color => new MeshStandardMaterial({ color }));
+  const animations = new AnimationController(false, vi.fn());
+  const bus = game.movable.find(bus => game.state.queue.some(person => person.color === bus.color))!;
+  const waiting = () => game.state.queue.filter(person => person.color === bus.color).length;
+  passengers.sync(game.state, layout, true);
+  passengers.showMatches(bus.color);
+  passengers.update(0);
+  const highlighted = scene.children.find((mesh): mesh is InstancedMesh =>
+    mesh instanceof InstancedMesh && mesh.count === waiting())!;
+  const before = waiting();
+  expect(before).toBeGreaterThan(0);
+  expect(game.dispatch(bus.id).type).toBe('drive');
+  game.arrive(bus.id);
+  const wave = game.boardAvailable()!;
+  expect(wave.boardings.length).toBeGreaterThan(0);
+  passengers.boardWave(wave.boardings, layout, animations, () => passengers.sync(game.state, layout));
+  animations.advance(.35);
+  passengers.update(.35);
+  expect(highlighted.count).toBe(before);
+  animations.advance(1);
+  passengers.update(1);
+  expect(highlighted.count).toBe(waiting());
 });
 
 describe('scene animation clock', () => {

@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { Game, PALETTE, collisionFor, validState, type Bus, type GameState } from '../src/game';
 import type { DepotScene } from '../src/scene';
-import { routeSymbol } from '../src/route-symbols';
 const key = 'bus-jam-v1';
 
 test.beforeEach(async ({ page }) => {
@@ -122,103 +121,271 @@ test('reuses bus resources on repeated undo and leaves a settled board idle', as
   await expect(page.locator('#undo')).toBeDisabled();
 });
 
-test('the match guide highlights a route without dispatching, then follows boarding and undo', async ({ page }) => {
+// Slow software WebGL can spend more than a hold between two input events.
+// Pin game time so a test tap lasts exactly as long as the simulated gesture.
+async function pauseInputClock(page: Page) {
+  const time = new Date('2026-01-01T00:00:00Z');
+  await page.clock.install({ time });
+  await page.clock.pauseAt(new Date(time.getTime() + 10000));
+}
+
+async function hold(page: Page, { x, y }: { x: number; y: number }, touch: boolean, expected = page.locator('#waiting')) {
+  await expect(expected).toBeHidden();
+  if (touch) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await expect(expected).toBeVisible();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await expect(expected).toBeVisible();
+    await page.mouse.up();
+    await page.mouse.move(2, 2);
+  }
+  await expect(expected).toBeVisible();
+}
+
+const markedBuses = (page: Page) => page.evaluate(() => {
+  const visuals: DepotScene['buses'] = Reflect.get(window, '__visuals');
+  return [...visuals].filter(([, visual]) => visual.halo.visible).map(([id]) => id).sort();
+});
+
+async function tapAt(page: Page, point: { x: number; y: number }, touch: boolean) {
+  if (touch) await page.touchscreen.tap(point.x, point.y);
+  else await page.mouse.click(point.x, point.y);
+}
+
+test('holding a bus widens its count, dimmed buses switch color and matching buses drive without closing', async ({ page }, info) => {
+  const mobile = info.project.name === 'mobile';
   await open(page);
   const initial: GameState = await read(page);
   const target = page.locator('[data-status="yard"][data-clear="true"][data-matches="true"]').last();
   const id = (await target.getAttribute('data-bus-id'))!;
   const { color } = initial.buses.find(bus => bus.id === id)!;
-  const toggle = page.locator(`#waiting [data-route="${color}"]`);
-  const counts = () => page.locator('#waiting button').evaluateAll(buttons =>
-    Object.fromEntries(buttons.map(button => [button.getAttribute('data-route'), Number(button.textContent)])));
-  const expected = (state: GameState) => Object.fromEntries(Object.keys(PALETTE).map(key =>
+  const guide = page.locator('#waiting');
+  const selected = guide.locator('[data-selected]');
+  const counts = () => guide.locator('[data-route]').evaluateAll(nodes =>
+    Object.fromEntries(nodes.map(node => [node.getAttribute('data-route'), Number(node.querySelector('strong')!.textContent)])));
+  const expected = (state: GameState) => Object.fromEntries([...new Set(state.queue.map(person => person.color))].map(key =>
     [key, state.queue.filter(person => person.color === key).length]));
-  const marked = () => page.evaluate(() => {
-    const visuals: DepotScene['buses'] = Reflect.get(window, '__visuals');
-    return [...visuals].filter(([, visual]) => visual.halo.visible).map(([id]) => id).sort();
-  });
+  const point = await position(page, id);
+  await hold(page, point, mobile);
   expect(await counts()).toEqual(expected(initial));
-  await expect(toggle).toHaveAccessibleName(new RegExp(PALETTE[color].name + ' .+, ' + expected(initial)[color] + ' waiting'));
+  await expect(selected).toHaveAttribute('data-route', color);
+  await expect(selected).toContainText('waiting');
+  expect(await guide.locator('[data-route]').evaluateAll(nodes => {
+    const active = nodes.find(node => node.hasAttribute('data-selected'))!;
+    return nodes.some(node => node !== active) && nodes.every(node => node === active || active.clientWidth > node.clientWidth);
+  })).toBe(true);
+  await expect(page.locator('#waiting-total')).toContainText('Selected ' + PALETTE[color].name + ', ' + expected(initial)[color] + ' waiting');
   await expect(target).toHaveAccessibleDescription(expected(initial)[color] + ' waiting');
-  await toggle.press('Space');
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(marked).toEqual(initial.buses.filter(bus => bus.color === color).map(bus => bus.id).sort());
+  await expect.poll(() => markedBuses(page)).toEqual(initial.buses.filter(bus => bus.color === color).map(bus => bus.id).sort());
   expect(await read(page)).toEqual(initial);
   await expect.poll(() => page.evaluate(async () => {
     const draws = Reflect.get(window, '__drawCount'), start = draws();
     await new Promise(resolve => setTimeout(resolve, 150));
     return draws() - start;
   })).toBe(0);
-  await page.keyboard.press('Escape');
-  await expect.poll(marked).toEqual([]);
-  await toggle.click();
-  const point = await position(page, id);
-  await page.mouse.click(point.x, point.y);
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+  // A second hold can change the match while the same guide stays open.
+  const other = initial.buses.find(bus => bus.color !== color)!;
+  const active = guide.locator(`[data-route="${other.color}"][data-selected]`);
+  await hold(page, await position(page, other.id), mobile, active);
+  await expect(selected).toHaveCount(1);
+  expect(await read(page)).toEqual(initial);
+  await tapAt(page, point, mobile);
+  await expect(selected).toHaveAttribute('data-route', color);
+  await expect.poll(() => markedBuses(page)).toEqual(initial.buses.filter(bus => bus.color === color).map(bus => bus.id).sort());
+  expect(await read(page)).toEqual(initial);
+  await expect(page.locator('#undo')).toBeDisabled();
+
+  await tapAt(page, point, mobile);
+  await expect(selected).toBeVisible();
+  await expect(selected).toHaveAttribute('data-route', color);
   await expect.poll(async () => (await read(page)).boarded).toBeGreaterThan(0);
   await expect(page.locator('[data-status="docked"][data-matches="true"]')).toHaveCount(0);
   await expect(page.locator('#scene')).toHaveAttribute('data-boarding', 'false');
-  expect(await counts()).toEqual(expected(await read(page)));
-  await page.locator('#undo').click();
-  await expect(page.locator('#undo')).toBeDisabled();
+  const after: GameState = await read(page);
+  expect(after.moves).toBe(initial.moves + 1);
+  await expect(guide).toBeVisible();
+  await expect(selected).toHaveAttribute('data-route', color);
+  expect(await counts()).toEqual({ [color]: 0, ...expected(after) });
+  await expect.poll(() => markedBuses(page)).toEqual(after.buses
+    .filter(bus => bus.color === color && bus.status === 'yard').map(bus => bus.id).sort());
+  const undo = page.locator('#undo');
+  const box = (await undo.boundingBox())!;
+  const undoPoint = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await tapAt(page, undoPoint, mobile);
+  await expect(guide).toBeHidden();
+  expect((await read(page)).moves).toBe(after.moves);
+  await tapAt(page, undoPoint, mobile);
+  await expect(undo).toBeDisabled();
+  await page.keyboard.press('m');
   expect(await counts()).toEqual(expected(initial));
 });
 
-test('switches between a hint and a match, and reveals the blocker after a bump', async ({ page }, info) => {
+test('floating counts switch focus without sending a bus and the wider count dismisses', async ({ page }, info) => {
+  const mobile = info.project.name === 'mobile';
+  await open(page);
+  const initial: GameState = await read(page);
+  const colors = [...new Set(initial.queue.map(person => person.color))];
+  expect(colors.length).toBeGreaterThan(1);
+  await hold(page, { x: 12, y: 130 }, mobile);
+  const guide = page.locator('#waiting');
+  const pressed = guide.getByRole('button', { pressed: true });
+  const tapCount = async (color: keyof typeof PALETTE) => {
+    const count = initial.queue.filter(person => person.color === color).length;
+    const name = PALETTE[color].name + ', ' + count + ' waiting';
+    const button = guide.getByRole('button', { name, exact: true });
+    if (mobile) await button.tap();
+    else await button.click();
+    return name;
+  };
+  await expect(pressed).toHaveCount(0);
+  for (const color of colors) {
+    const name = await tapCount(color);
+    await expect(pressed).toHaveAccessibleName(name);
+    await expect(pressed.locator('[data-selected]')).toHaveAttribute('data-route', color);
+    await expect.poll(() => markedBuses(page)).toEqual(initial.buses.filter(bus => bus.color === color).map(bus => bus.id).sort());
+    expect(await read(page)).toEqual(initial);
+  }
+  await tapCount(colors[colors.length - 1]);
+  await expect(guide).toBeHidden();
+  await expect.poll(() => markedBuses(page)).toEqual([]);
+  expect(await read(page)).toEqual(initial);
+});
+
+test('holding empty space shows waiting colors and a tap outside dismisses the guide', async ({ page }, info) => {
+  const mobile = info.project.name === 'mobile';
+  if (mobile) await page.setViewportSize({ width: 568, height: 320 });
+  await open(page);
+  const initial: GameState = await read(page);
+  const empty = { x: 16, y: 115 }; // Includes the margin outside the canvas on a short screen.
+  const settings = (await page.locator('#settings').boundingBox())!;
+  await hold(page, empty, mobile);
+  const guide = page.locator('#waiting');
+  const selected = guide.locator('[data-selected]');
+  await expect(selected).toHaveCount(0);
+  await expect(guide.locator('[data-route]')).toHaveCount(new Set(initial.queue.map(p => p.color)).size);
+  const absent = initial.buses.find(bus => !initial.queue.some(person => person.color === bus.color))!;
+  await expect(guide.locator('[data-route="' + absent.color + '"]')).toHaveCount(0);
+  await tapAt(page, empty, mobile);
+  await expect(guide).toBeHidden();
+
+  await hold(page, await position(page, absent.id), mobile);
+  await expect(selected).toHaveAttribute('data-route', absent.color);
+  await expect(selected.locator('strong')).toHaveText('0');
+  const settingsPoint = { x: settings.x + settings.width / 2, y: settings.y + settings.height / 2 };
+  await tapAt(page, settingsPoint, mobile);
+  await expect(guide).toBeHidden();
+  await expect(page.locator('#settings-panel')).toBeHidden();
+  await expect.poll(() => markedBuses(page)).toEqual([]);
+  expect(await read(page)).toEqual(initial);
+  await tapAt(page, settingsPoint, mobile);
+  await expect(page.locator('#settings-panel')).toBeVisible();
+});
+
+test('switches between a hint and a held match, and names the blocker after a bump', async ({ page }, info) => {
   const compact = info.project.name === 'mobile';
   if (compact) await page.setViewportSize({ width: 568, height: 320 });
   await open(page);
   const initial: GameState = await read(page);
-  const match = page.locator('#waiting button:enabled').first();
+  const guide = page.locator('#waiting');
   const hinted = page.locator('#bus-controls .hinted');
   const status = page.locator('#status');
-  await match.click();
+  await page.keyboard.press('m');
+  await page.keyboard.press('ArrowRight');
+  await guide.locator('[data-selected]').click();
+  await expect(guide).toBeHidden();
   await page.locator('#hint').click();
-  await expect(match).toHaveAttribute('aria-pressed', 'false');
   const suggested = await hinted.getAttribute('data-bus-id');
   const hint = initial.buses.find(bus => bus.id === suggested)!;
-  await expect(status).toContainText(routeSymbol(hint.color).name);
+  await expect(status).toHaveText('Try the glowing ' + PALETTE[hint.color].name.toLowerCase() + ' bus.');
   if (compact) {
     // A second line covers the lower row of buses on short screens.
     const lines = await status.evaluate(node => Math.round(node.clientHeight / parseFloat(getComputedStyle(node).lineHeight)));
     expect(lines).toBe(1);
   }
-  const markedBuses = () => page.evaluate(() => {
-    const visuals: DepotScene['buses'] = Reflect.get(window, '__visuals');
-    return [...visuals].filter(([, { group }]) =>
-      group.children.some(child => child.type === 'Sprite' && child.visible)).map(([id]) => id);
-  });
-  await expect.poll(markedBuses).toEqual([suggested]);
-  await match.click();
-  await expect(hinted).toHaveCount(0);
-  await expect(status).toBeHidden();
-
+  await expect.poll(() => markedBuses(page)).toEqual([suggested]);
   const bus = initial.buses.find(bus => collisionFor(bus, initial.buses))!;
   const { blocker } = collisionFor(bus, initial.buses)!;
   const point = await position(page, bus.id);
-  await page.mouse.click(point.x, point.y);
-  await expect(match).toHaveAttribute('aria-pressed', 'false');
-  await expect(status).toContainText(routeSymbol(blocker.color).name);
-  await expect.poll(markedBuses).toHaveLength(initial.buses.length);
+  await hold(page, point, compact);
+  await expect(hinted).toHaveCount(0);
+  await expect(status).toBeHidden();
+  expect(await read(page)).toEqual(initial);
+  await tapAt(page, point, compact);
+  await expect(guide).toBeVisible();
+  await expect(guide.locator('[data-selected]')).toHaveAttribute('data-route', bus.color);
+  await expect(status).toHaveText('A bump! Move the ' + PALETTE[blocker.color].name.toLowerCase() + ' bus first.');
   expect((await read(page)).moves).toBe(0);
+});
+
+test('the half-second hold cancels on drag, Escape or rotation and consumes the release', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  const point = await position(page);
+  const initial = await read(page);
+  const guide = page.locator('#waiting');
+  await pauseInputClock(page);
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 24, point.y);
+  await page.mouse.move(point.x, point.y);
+  await page.clock.fastForward(550);
+  await page.mouse.up();
+  await expect(guide).toBeHidden();
+
+  await page.mouse.down();
+  await page.keyboard.press('Escape');
+  await page.clock.fastForward(550);
+  await page.mouse.up();
+  await expect(guide).toBeHidden();
+
+  await page.mouse.down();
+  await page.clock.fastForward(499);
+  await expect(guide).toBeHidden();
+  await page.clock.fastForward(1);
+  await expect(guide).toBeVisible();
+  await page.mouse.up();
+  await expect(guide).toBeVisible();
+  await page.keyboard.press('m');
+  await expect(guide).toBeHidden();
+
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.down();
+  await page.setViewportSize({ width: height, height: width });
+  await expect.poll(() => page.locator('#scene canvas').evaluate(node => node.clientWidth)).not.toBe(width);
+  await page.clock.fastForward(550);
+  await page.mouse.up();
+  await expect(guide).toBeHidden();
+  expect(await read(page)).toEqual(initial);
 });
 
 test('shows press feedback, tolerates finger jitter, and ignores drags or cancelled touches', async ({ page }, info) => {
   await open(page);
   const point = await position(page);
   const cdp = await page.context().newCDPSession(page);
+  await pauseInputClock(page);
   if (info.project.name === 'mobile') {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point.x, y: point.y }] });
   } else { await page.mouse.move(point.x, point.y); await page.mouse.down(); }
-  await expect.poll(async () => page.evaluate(id => Reflect.get(window, '__visuals').get(id).halo.visible, point.id)).toBe(true);
+  await page.clock.fastForward(80);
+  expect(await page.evaluate(id => Reflect.get(window, '__visuals').get(id).halo.visible, point.id)).toBe(true);
   if (info.project.name === 'mobile') {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x + 4, y: point.y + 3 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   } else { await page.mouse.move(point.x + 4, point.y + 3); await page.mouse.up(); }
+  await expect(page.locator('#waiting')).toBeHidden();
+  await page.clock.resume();
   await expect.poll(async () => (await read(page)).moves).toBe(1);
   expect((await read(page)).buses.find((bus: Bus) => bus.id === point.id).status).not.toBe('yard');
   await page.locator('#undo').click(); await expect(page.locator('#undo')).toBeDisabled();
   const next = await position(page), before = await read(page);
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(new Date(now + 10000));
   if (info.project.name === 'mobile') {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: next.x, y: next.y }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: next.x + 40, y: next.y }] });
@@ -226,6 +393,8 @@ test('shows press feedback, tolerates finger jitter, and ignores drags or cancel
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: next.x, y: next.y }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   } else { await page.mouse.move(next.x, next.y); await page.mouse.down(); await page.mouse.move(next.x + 40, next.y); await page.mouse.up(); }
+  await page.clock.fastForward(550);
+  await expect(page.locator('#waiting')).toBeHidden();
   expect((await read(page)).moves).toBe(before.moves); expect((await read(page)).bumps).toBe(before.bumps);
 });
 
@@ -292,8 +461,12 @@ test('handles two overlapping finger taps independently', async ({ page }) => {
   const ids = await page.locator('[data-clear="true"][data-status="yard"]').evaluateAll(nodes => nodes.slice(-2).map(node => (node as HTMLElement).dataset.busId!));
   const a = await position(page, ids[0]), b = await position(page, ids[1]);
   const cdp = await page.context().newCDPSession(page);
+  await pauseInputClock(page);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 0, x: a.x, y: a.y }, { id: 1, x: b.x, y: b.y }] });
+  await page.clock.fastForward(80);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page.locator('#waiting')).toBeHidden();
+  await page.clock.resume();
   await expect.poll(async () => (await read(page)).moves).toBe(2);
   for (const id of ids) expect((await read(page)).buses.find((bus: Bus) => bus.id === id).status).not.toBe('yard');
 });

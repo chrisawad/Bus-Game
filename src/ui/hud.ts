@@ -16,11 +16,7 @@ export function say(text: string, warning = false, duration = 4000) {
     el('#status').textContent = ''; el('#status-strip').hidden = true;
   }, duration);
 }
-export function updatePreferences(progress: Pick<Save, 'sound' | 'winVoice' | 'fast' | 'matchGuide'>) {
-  const guide = progress.matchGuide ?? true;
-  el('#match-guide').setAttribute('aria-pressed', String(guide));
-  el('#match-value').textContent = guide ? 'On' : 'Off';
-  el('#waiting').hidden = !guide;
+export function updatePreferences(progress: Pick<Save, 'sound' | 'winVoice' | 'fast'>) {
   el('#sound .setting-icon').innerHTML = icon(progress.sound ? 'sound' : 'mute');
   el('#sound-value').textContent = progress.sound ? 'On' : 'Off';
   el('#sound').setAttribute('aria-pressed', String(progress.sound));
@@ -30,7 +26,7 @@ export function updatePreferences(progress: Pick<Save, 'sound' | 'winVoice' | 'f
   el('#speed').setAttribute('aria-pressed', String(progress.fast));
 }
 
-type View = Pick<DepotScene, 'screenDirection' | 'busScreenPosition'>;
+type View = Pick<DepotScene, 'screenDirection' | 'busScreenPosition' | 'guideAnchor'>;
 
 function createBusControl({ id, color }: Bus, selectBus: (id: string) => void) {
   const button = document.createElement('button');
@@ -41,7 +37,7 @@ function createBusControl({ id, color }: Bus, selectBus: (id: string) => void) {
   button.addEventListener('click', () => selectBus(id));
   const title = document.createElement('strong');
   const direction = document.createElement('span');
-  title.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#route-${color}"/></svg>${PALETTE[color].name}`;
+  title.textContent = PALETTE[color].name;
   title.append(direction);
   const seats = document.createElement('span');
   const waiting = document.createElement('span');
@@ -72,7 +68,7 @@ function setText(node: HTMLElement, text: string) {
 
 export function createHud(selectBus: (id: string) => void, onMatch: (color: BusColor | null) => void) {
   const root = el('#bus-controls');
-  const waiting = createWaitingBoard(onMatch);
+  const guide = createWaitingBoard(onMatch);
   const controls = new Map<string, ReturnType<typeof createBusControl>>();
   const board = el('#scene');
   const badge = el('#level-badge'), number = el('#current-level'), name = el('#level-name');
@@ -88,6 +84,7 @@ export function createHud(selectBus: (id: string) => void, onMatch: (color: BusC
   }
 
   function updateView(game: Game, scene: View) {
+    if (guide.isOpen()) guide.position(scene.guideAnchor());
     for (const bus of game.state.buses) {
       const control = controls.get(bus.id);
       if (control && !control.button.hidden) syncBusView(control, bus, scene);
@@ -117,7 +114,7 @@ export function createHud(selectBus: (id: string) => void, onMatch: (color: BusC
       Array.from(meter.children).forEach((segment, i) => segment.classList.toggle('taken', i >= count));
     }
 
-    const counts = waiting.update(session.waitingPassengers);
+    const counts = guide.update(session.waitingPassengers);
     // A docked bus can still have a match in the incoming refill. Keep its
     // pending boarding state separate from the count visible to the player.
     const matchable = session.boarding ? new Set(s.queue.map(person => person.color)) : counts;
@@ -161,5 +158,5 @@ export function createHud(selectBus: (id: string) => void, onMatch: (color: BusC
     hintMessage = message;
     say(message);
   }
-  return { reset, update, updateView, highlight, clearHint, clearMatch: waiting.clear };
+  return { reset, update, updateView, highlight, clearHint, guide };
 }

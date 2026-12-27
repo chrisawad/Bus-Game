@@ -39,9 +39,9 @@ export function renderDialog(kind: DialogKind, options: DialogOptions) {
       '<p>Get every passenger home by clearing the depot.</p><ol class="help-rules">' +
       '<li><strong>Follow the arrow.</strong> Tap a bus to drive forward. If another bus blocks it, it bumps and returns to its spot.</li>' +
       '<li><strong>Leave room.</strong> Each bus reserves one of five stops as soon as it leaves the yard.</li>' +
-      '<li><strong>Match the middle group.</strong> Only the people in the middle can board. Tap a shape in the waiting counts to light up matching buses and passengers. Tap it again to clear.</li>' +
-      '<li><strong>Fill the bus.</strong> Passengers of the same color board together. The side lines refill the middle. A full bus drives off and frees its stop.</li></ol>' +
-      '<p class="help-note">Use Hint to find a clear exit or Undo to take back a move. In Settings, turn Match guide on or off, or open Bus list to play with the keyboard.</p>' +
+      '<li><strong>Match the middle group.</strong> Hold a bus to focus its color or hold empty space to see the counts. Tap a count or a dimmed bus to switch. Tap a highlighted bus to send it. Tap the wide count or empty space to close.</li>' +
+      '<li><strong>Fill the bus.</strong> Only matching passengers in the middle can board. The side lines refill the middle. A full bus drives off and frees its stop.</li></ol>' +
+      '<p class="help-note">Use Hint to find a clear exit or Undo to take back a move. Press M for the match guide. Settings also has the guide and a keyboard bus list.</p>' +
       '<button class="dialog-primary" data-action="close">Let’s roll ' + icon('arrow') + '</button>';
   } else if (kind === 'retry') {
     content.innerHTML = '<div class="dialog-emblem">' + icon('reset') + '</div><div class="eyebrow">A FRESH PERSPECTIVE</div><h2 id="dialog-title">Take it from the top?</h2>' +

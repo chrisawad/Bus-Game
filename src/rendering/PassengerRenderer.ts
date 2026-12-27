@@ -25,11 +25,6 @@ export class PassengerRenderer {
   readonly people = new Map<number, PersonVisual>();
   private readonly batches = new Map<BusColor | null, THREE.InstancedMesh>();
   private match: BusColor | null = null;
-  // Upright copies of the roof symbol make the selected group readable
-  // without color. At most one extra draw call, regardless of queue size.
-  private readonly marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(.24, .24),
-    new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false }), QUEUE_SIZE);
-  private readonly markPose = new THREE.Object3D();
   private queue?: Person[];
   private dirty = false;
   moving = false;
@@ -46,18 +41,11 @@ export class PassengerRenderer {
       this.batches.set(color, batch);
       scene.add(batch);
     }
-    this.marks.count = 0;
-    this.marks.visible = false;
-    this.marks.frustumCulled = false;
-    this.marks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    scene.add(this.marks);
   }
 
-  showMatches(color: BusColor | null, texture: THREE.Texture | null) {
+  showMatches(color: BusColor | null) {
     if (this.match === color) return;
     this.match = color;
-    this.marks.visible = color !== null;
-    this.marks.material.map = texture;
     this.dirty = true;
   }
 
@@ -67,6 +55,14 @@ export class PassengerRenderer {
     const x = (column - (columns - 1) / 2) * (row % 2 ? 1 : -1);
     return v(x * .5, layout.PLAZA_FRONT_Z - .55 - row * .34, .12);
   }
+  // Use the back row of a full queue, so refills never shift the counters.
+  queueTop(layout: DepotLayout) {
+    const top = this.queuePosition(layout, QUEUE_SIZE - 1);
+    top.x = 0;
+    top.y += PERSON_SCALE * (HEAD_HEIGHT + .14);
+    return top;
+  }
+
   private linePosition(layout: DepotLayout, lane: number, index: number, served: number) {
     const columns = Math.round(6 * layout.plazaWidthRatio);
     const rows = Math.ceil(VISIBLE_PER_LINE / columns);
@@ -146,14 +142,8 @@ export class PassengerRenderer {
     animations.playGroup(tracks, done, WAVE_DISPLAY_TIME);
   }
 
-  update(dt: number, cameraRotation?: THREE.Quaternion) {
-    const { marks, markPose } = this;
-    if (this.match && cameraRotation && !markPose.quaternion.equals(cameraRotation)) {
-      markPose.quaternion.copy(cameraRotation);
-      this.dirty = true;
-    }
+  update(dt: number) {
     if (!this.moving && !this.dirty) return;
-    marks.count = 0;
     this.moving = false;
     this.dirty = false;
     const step = 1 - Math.exp(-dt * 9);
@@ -165,18 +155,11 @@ export class PassengerRenderer {
         if (position.distanceToSquared(visual.target) <= .003 ** 2) position.copy(visual.target);
         else this.moving = true;
       }
-      const muted = this.match !== null && (visual.color !== this.match || visual.queueSlot === undefined || visual.boarding);
+      const muted = this.match !== null && (visual.color !== this.match || visual.queueSlot === undefined);
       const batch = this.batches.get(muted ? null : visual.color)!;
       visual.mesh.updateMatrix();
       batch.setMatrixAt(batch.count++, visual.mesh.matrix);
-      if (this.match && !muted) {
-        markPose.position.copy(position);
-        markPose.position.y += HEAD_HEIGHT * PERSON_SCALE;
-        markPose.updateMatrix();
-        marks.setMatrixAt(marks.count++, markPose.matrix);
-      }
     }
-    if (marks.count) marks.instanceMatrix.needsUpdate = true;
     for (const batch of this.batches.values()) {
       if (batch.count > 0) batch.instanceMatrix.needsUpdate = true;
     }

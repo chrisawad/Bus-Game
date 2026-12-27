@@ -2,12 +2,12 @@ import { rectangle, sweepDistance, type Polygon } from '../geometry';
 import { BUS_SCALE, type YardSize } from '../yard';
 
 export const PALETTE = {
-  mint: { name: 'Lime', hex: '#27d92d', light: '#5bf238', symbol: '●' },
-  coral: { name: 'Red', hex: '#ff3024', light: '#ff4b36', symbol: '♥' },
-  blue: { name: 'Blue', hex: '#009bf8', light: '#22b9ff', symbol: '◆' },
-  yellow: { name: 'Yellow', hex: '#ffca08', light: '#ffe12d', symbol: '★' },
-  violet: { name: 'Purple', hex: '#a62bf4', light: '#bd4cff', symbol: '✿' },
-  pink: { name: 'Pink', hex: '#ff63d2', light: '#ff87df', symbol: '▲' },
+  mint: { name: 'Lime', hex: '#27d92d', light: '#5bf238' },
+  coral: { name: 'Red', hex: '#ff3024', light: '#ff4b36' },
+  blue: { name: 'Blue', hex: '#009bf8', light: '#22b9ff' },
+  yellow: { name: 'Yellow', hex: '#ffca08', light: '#ffe12d' },
+  violet: { name: 'Purple', hex: '#a62bf4', light: '#bd4cff' },
+  pink: { name: 'Pink', hex: '#ff63d2', light: '#ff87df' },
 } as const;
 export type BusColor = keyof typeof PALETTE;
 export type Direction = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
