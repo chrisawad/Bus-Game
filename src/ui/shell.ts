@@ -78,9 +78,9 @@ export function mountGame() {
   <section class="settings-panel" id="settings-panel" popover="auto" aria-labelledby="settings-title">
     <div class="settings-heading"><h2 id="settings-title">Settings</h2><button class="icon-button" id="settings-close" type="button" aria-label="Close settings">${icon('close')}</button></div>
     <div class="settings-options">
-      <button class="setting-row" id="sound" type="button" aria-label="Sound" aria-pressed="false" autofocus><span class="setting-icon">${icon('mute')}</span><span>Sound</span><span class="setting-value" id="sound-value">Off</span></button>
-      <button class="setting-row" id="speed" type="button" aria-label="Double speed" aria-pressed="false"><span class="setting-icon">${icon('speed')}</span><span>Double speed</span><span class="setting-value" id="speed-value">1×</span></button>
-      <button class="setting-row" id="win-voice" type="button" aria-label="You win voice" aria-pressed="false"><span class="setting-icon">${icon('sound')}</span><span>“You win!” voice</span><span class="setting-value" id="voice-value">Off</span></button>
+      <button class="setting-row" id="sound" type="button" aria-label="Sound" autofocus><span class="setting-icon"></span><span>Sound</span><span class="setting-value" id="sound-value"></span></button>
+      <button class="setting-row" id="speed" type="button" aria-label="Double speed"><span class="setting-icon">${icon('speed')}</span><span>Double speed</span><span class="setting-value" id="speed-value"></span></button>
+      <button class="setting-row" id="win-voice" type="button" aria-label="You win voice"><span class="setting-icon">${icon('sound')}</span><span>“You win!” voice</span><span class="setting-value" id="voice-value"></span></button>
       <button class="setting-row" id="match-guide" type="button" aria-controls="waiting" aria-keyshortcuts="M"><span class="setting-icon">${icon('people')}</span><span>Match guide</span>${icon('arrow')}</button>
       <button class="setting-row" id="choose-level" type="button" aria-haspopup="dialog"><span class="setting-icon">${icon('bus')}</span><span>Change level</span>${icon('arrow')}</button>
       <button class="setting-row" id="help" type="button"><span class="setting-icon">${icon('help')}</span><span>How to play</span>${icon('arrow')}</button>

@@ -221,7 +221,7 @@ test('vibrates on impact and sounds the full-stop cue only with sound enabled', 
     const [first, ...remaining] = yard.slice(-5).reverse();
     const sound = document.querySelector<HTMLButtonElement>('#sound')!;
     const notes = Reflect.get(window, '__notes') as number[];
-    sound.click(); notes.length = 0;
+    notes.length = 0;
     first.click();
     const successful = notes.slice(), toastHidden = document.querySelector<HTMLElement>('#status-strip')!.hidden;
     sound.click(); notes.length = 0;
@@ -259,7 +259,8 @@ test('clears the full dense level with concurrent traffic, then advances and res
     const trackFrame = (now: number) => { Reflect.set(window, '__busLastFrame', now); requestAnimationFrame(trackFrame); };
     requestAnimationFrame(trackFrame);
   });
-  await openDepot(page); await page.locator('#settings').click(); await page.locator('#speed').click();
+  await openDepot(page); await page.locator('#settings').click();
+  await expect(page.locator('#speed-value')).toHaveText('2×');
   await page.locator('#keyboard-panel summary').click();
   await page.locator('[data-clear="false"][data-status="yard"]').first().press('Enter');
   const ids = await page.locator('[data-bus-id]').evaluateAll(nodes => nodes.map(n => (n as HTMLElement).dataset.busId!).reverse());
@@ -315,9 +316,12 @@ test('keeps earlier achievements, recovers invalid saves, and reloads offline', 
     sessionStorage.setItem('save-fixture-mode', 'normal');
   }, key);
   await page.goto('./'); await expect(page.locator('#current-level')).toHaveText('03');
-  expect((await read(page)).completed).toEqual([1, 2]);
+  expect(await read(page)).toMatchObject({ completed: [1, 2], sound: false, fast: true, winVoice: false });
   await page.evaluate(() => sessionStorage.setItem('save-fixture-mode', 'invalid'));
-  await page.reload(); await expect(page.locator('#current-level')).toHaveText('01');
+  await page.reload();
+  await expect(page.locator('#scene')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('#current-level')).toHaveText('01');
+  expect(await read(page)).toMatchObject({ sound: true, fast: true, winVoice: false });
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.reload(); await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await context.setOffline(true); await page.reload();

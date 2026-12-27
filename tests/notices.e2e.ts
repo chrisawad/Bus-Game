@@ -250,6 +250,7 @@ test('shows a real service-worker update popup, supports Later, and saves before
     await expect(page.locator('#dialog-title')).toHaveText('A new version is ready');
     const before = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key);
     expect(before.active.moves).toBe(1);
+    expect(before.sound).toBe(false);
     await page.screenshot({ path: 'test-results/' + info.project.name + '-update-popup.png' });
     await page.getByRole('button', { name: 'Later', exact: true }).click();
     await expect(page.locator('#dialog')).not.toBeVisible();
@@ -268,7 +269,7 @@ test('shows a real service-worker update popup, supports Later, and saves before
     await expect(page.locator('#scene canvas')).toBeVisible();
     const after = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key);
     expect(after.active.crowdSeed).toBe(before.active.crowdSeed); expect(after.completed).toEqual(before.completed);
-    expect(after.sound).toBe(true); expect(after.active.moves).toBe(before.active.moves);
+    expect(after.sound).toBe(before.sound); expect(after.active.moves).toBe(before.active.moves);
     await expect(page.locator('#dialog')).not.toBeVisible();
   } finally { await context.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });

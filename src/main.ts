@@ -17,7 +17,10 @@ import { renderDialog, syncInstallDialog, type DialogKind } from './ui/dialogs';
 
 const newCrowdSeed = () => Math.floor(Math.random() * 0x100000000);
 let game: Game;
-const progress: Omit<Save, 'active' | 'undo'> = { version: 7, completed: [], best: {}, sound: false, fast: false };
+const progress: Omit<Save, 'active' | 'undo'> = {
+  version: 7, completed: [], best: {},
+  sound: true, fast: true, winVoice: false,
+};
 let scene: DepotScene;
 let ready = false, transitioning = true;
 let graphicsFailed = false;

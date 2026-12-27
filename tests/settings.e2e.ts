@@ -129,13 +129,24 @@ test('floating settings support keyboard dismissal, saved preferences, and help'
   const box = await panel.boundingBox(), viewport = page.viewportSize()!;
   expect(box!.x).toBeGreaterThanOrEqual(0); expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
   expect(box!.y).toBeGreaterThanOrEqual(0); expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
-  await page.locator('#sound').click(); await page.locator('#speed').click();
-  await expect(page.locator('#sound')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#speed-value')).toHaveText('2×');
-  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key);
-  expect(saved.sound).toBe(true); expect(saved.fast).toBe(true);
-  await page.keyboard.press('h'); await expect(page.locator('#dialog')).not.toBeVisible();
+  const readSave = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key);
+  const values = panel.locator('.setting-value');
+  await expect(values).toHaveText(['On', '2×', 'Off']);
+  await expect(panel.locator('#sound')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.locator('#speed')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.locator('#win-voice')).toHaveAttribute('aria-pressed', 'false');
+  const initial = await readSave();
+  expect(initial).toMatchObject({ sound: true, fast: true, winVoice: false });
   await page.screenshot({ path: 'test-results/' + info.project.name + '-settings.png' });
+
+  await panel.locator('#sound').click();
+  await panel.locator('#speed').click();
+  await panel.locator('#win-voice').click();
+  await expect(values).toHaveText(['Off', '1×', 'On']);
+  const saved = await readSave();
+  expect(saved).toMatchObject({ sound: false, fast: false, winVoice: true });
+  expect(saved.active).toEqual(initial.active);
+  await page.keyboard.press('h'); await expect(page.locator('#dialog')).not.toBeVisible();
   await page.keyboard.press('Escape'); await expect(panel).toBeHidden(); await expect(trigger).toBeFocused();
   await trigger.click(); await page.mouse.click(5, 100); await expect(panel).toBeHidden();
   await trigger.click(); await panel.locator('#keyboard-panel summary').click();
@@ -146,8 +157,11 @@ test('floating settings support keyboard dismissal, saved preferences, and help'
   await expect(page.locator('#dialog')).toBeVisible(); await expect(panel).toBeHidden();
   await page.locator('#dialog-close').click(); await expect(trigger).toBeFocused();
   await page.reload(); await trigger.click();
-  await expect(page.locator('#sound-value')).toHaveText('On'); await expect(page.locator('#speed-value')).toHaveText('2×');
-  expect((await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key)).active.crowdSeed).toBe(saved.active.crowdSeed);
+  await expect(values).toHaveText(['Off', '1×', 'On']);
+  await expect(panel.locator('#sound')).toHaveAttribute('aria-pressed', 'false');
+  await expect(panel.locator('#speed')).toHaveAttribute('aria-pressed', 'false');
+  await expect(panel.locator('#win-voice')).toHaveAttribute('aria-pressed', 'true');
+  expect((await readSave()).active).toEqual(saved.active);
 });
 
 test('the match guide floats within compact screens without moving the board or changing saved play', async ({ page }) => {
@@ -249,7 +263,7 @@ test('settings remain usable when the native Popover API is unavailable', async 
   await page.addInitScript(() => { Reflect.deleteProperty(HTMLElement.prototype, 'popover'); });
   await page.goto('./'); await expect(page.locator('#scene canvas')).toBeVisible();
   await page.locator('#settings').click(); await expect(page.locator('#settings-panel')).toBeVisible();
-  await page.locator('#sound').click(); await expect(page.locator('#sound-value')).toHaveText('On');
+  await page.locator('#sound').click(); await expect(page.locator('#sound-value')).toHaveText('Off');
   await page.keyboard.press('Escape'); await expect(page.locator('#settings-panel')).toBeHidden();
   await expect(page.locator('#settings')).toBeFocused();
   await page.locator('#settings').click(); await page.locator('#settings-close').click();
