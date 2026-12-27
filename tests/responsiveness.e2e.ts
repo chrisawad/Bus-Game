@@ -316,6 +316,12 @@ test('floating counts keep fixed positions through color changes and clearing th
     return name;
   };
   await expect(pressed).toHaveCount(0);
+  const gaps = await guide.locator('[data-route]').evaluateAll(faces => {
+    const boxes = faces.map(face => face.getBoundingClientRect());
+    return boxes.slice(1).map((box, i) => box.left - boxes[i].right);
+  });
+  expect(Math.min(...gaps)).toBeGreaterThan(0);
+  expect(Math.max(...gaps)).toBeLessThanOrEqual(4);
   for (const color of palette) {
     const name = await tapCount(color);
     await expect(pressed).toHaveAccessibleName(name);
