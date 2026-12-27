@@ -190,7 +190,10 @@ test('the match guide floats within compact screens without moving the board or 
       let edge = 0;
       for (const button of root.querySelectorAll('button')) {
         const box = button.getBoundingClientRect();
-        if (box.width < 44 || box.height < 44 || box.left < edge || box.right > innerWidth) clipped.push('color button');
+        if (box.width !== 34 || box.height !== 44 || box.left < edge || box.right > innerWidth) clipped.push('color button');
+        for (const x of [box.left + 1, box.right - 1]) {
+          if (document.elementFromPoint(x, box.top + box.height / 2)?.closest('button') !== button) clipped.push('color edge');
+        }
         edge = box.right;
       }
       const canvas = document.querySelector('#scene canvas')!.getBoundingClientRect();
